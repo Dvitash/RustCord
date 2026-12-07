@@ -3608,7 +3608,7 @@ impl RustCord {
         let r = ui.label(RichText::new("(edited)").size(10.5).color(self.theme.text_muted));
         if !m.meta.edits_inline && !m.meta.edit_history.is_empty() {
             r.on_hover_ui(|ui| {
-                ui.label(RichText::new("Previous versions (MessageLogger)").strong());
+                ui.label(RichText::new(crate::i18n::tr("Previous versions (MessageLogger)")).strong());
                 for past in &m.meta.edit_history {
                     ui.label(&past.content);
                 }
@@ -4904,7 +4904,7 @@ impl RustCord {
         let ok_id = egui::Id::new("too_long_ok");
         let mut close = ctx.input(|i| i.key_pressed(Key::Escape)) || (ctx.memory(|m| m.has_focus(ok_id)) && ctx.input(|i| i.key_pressed(Key::Enter)));
         close |= super::guild_pages::modal_frame(ctx, &t, "too_long", W, |ui| {
-            let text = format!("Please make your message of {len} characters shorter. We\u{2019}ve set the limit at {limit} characters to be courteous to others.");
+            let text = crate::i18n::trf("Please make your message of {len} characters shorter. We\u{2019}ve set the limit at {limit} characters to be courteous to others.", &[("len", &len), ("limit", &limit)]);
             let mut job = egui::text::LayoutJob::single_section(
                 text,
                 egui::TextFormat { font_id: FontId::proportional(16.0), color: t.header_secondary, line_height: Some(20.0), ..Default::default() },
@@ -4925,7 +4925,7 @@ impl RustCord {
             let okr = ui.interact(ok, ok_id, Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
             let fill = if okr.hovered() { Color32::from_rgb(0x47, 0x52, 0xc4) } else { Color32::from_rgb(0x58, 0x65, 0xf2) };
             ui.painter().rect(ok, 8.0, fill, Stroke::new(1.0_f32, crate::style::rgba(255, 255, 255, 20)));
-            ui.painter().text(ok.center(), Align2::CENTER_CENTER, "Okay", crate::style::medium(16.0), Color32::WHITE);
+            ui.painter().text(ok.center(), Align2::CENTER_CENTER, crate::i18n::tr("Okay"), crate::style::medium(16.0), Color32::WHITE);
             close |= xr.clicked() || okr.clicked();
         });
         if close {

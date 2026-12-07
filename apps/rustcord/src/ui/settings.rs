@@ -2768,7 +2768,7 @@ impl RustCord {
             self.save_prefs();
         }
         if ready {
-            self.discord_toggle(ui, t, "gif_auto_play", "Play GIFs when Discord is focused", "", false, true);
+            self.discord_toggle(ui, t, "gif_auto_play", "Play GIFs when RustCord is focused", "", false, true);
             self.discord_toggle(ui, t, "animate_emoji", "Play animated emojis", "", false, true);
             subheading(ui, t, "Play sticker animations");
             let st = self.sticker_animation().unwrap_or(0);
@@ -2861,7 +2861,7 @@ impl RustCord {
 
     fn language_tab(&mut self, ui: &mut Ui, t: &Theme) {
         section(ui, t, 0, "Select a Language");
-        note(ui, t, "Choose the language Discord uses for your account, in its official apps and emails. RustCord's own menus and settings follow it in French, Spanish, Portuguese, German and Italian (more of the app as translations are added); other languages show English.");
+        note(ui, t, "Choose the language Discord uses for your account, in its official apps and emails. RustCord's own menus and settings follow it too.");
         if self.settings_ready(ui, t) {
             let current = self.setting_value("locale").and_then(|v| v.as_str().map(str::to_string)).unwrap_or_else(|| "en-US".into());
             let label = LOCALES.iter().find(|(k, _)| *k == current).map(|(_, l)| *l).unwrap_or(current.as_str()).to_string();

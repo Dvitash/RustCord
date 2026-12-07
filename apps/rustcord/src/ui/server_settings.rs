@@ -2865,11 +2865,11 @@ impl RustCord {
                     _ => Vec::new(),
                 };
                 let shown = match &d.rtc_region {
-                    None => "Automatic".to_string(),
+                    None => tr("Automatic").to_string(),
                     Some(id) => regions.iter().find(|r| r.0 == id).map_or_else(|| id.clone(), |r| r.1.to_string()),
                 };
                 combo(ui, "ss_rtc_region", ui.available_width(), RichText::new(shown).color(t.text_normal).into(), |ui| {
-                    if crate::ui::select::option(ui, d.rtc_region.is_none(), "Automatic").clicked() {
+                    if crate::ui::select::option(ui, d.rtc_region.is_none(), tr("Automatic")).clicked() {
                         d.rtc_region = None;
                     }
                     for (id, name) in &regions {

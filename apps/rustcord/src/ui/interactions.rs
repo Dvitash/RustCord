@@ -823,7 +823,7 @@ fn file_chip(ui: &mut Ui, t: &Theme, r: Rect, id: egui::Id, path: &std::path::Pa
         ui.painter().rect_filled(pop.shrink(2.0), 6.0, t.bg_hover);
     }
     ui.painter().text(pop.center(), Align2::CENTER_CENTER, icon::DELETE, icon_font(16.0), if b.hovered() { t.danger } else { t.interactive_normal });
-    b.on_hover_text("Remove").on_hover_cursor(CursorIcon::PointingHand).clicked()
+    b.on_hover_text(crate::i18n::tr("Remove")).on_hover_cursor(CursorIcon::PointingHand).clicked()
 }
 
 #[cfg(test)]

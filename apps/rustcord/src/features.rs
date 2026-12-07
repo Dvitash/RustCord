@@ -899,7 +899,7 @@ impl RustCord {
                     let guild = self.store.channels.get(channel).and_then(|c| c.guild_id);
                     let own = guild.and_then(|g| self.store.guilds.get(&g)).is_some_and(|g| g.guild.emojis.iter().any(|e| e.id == Some(*id)));
                     if !own {
-                        self.toast("Only this server's emoji can be used here.", true);
+                        self.toast(crate::i18n::tr("Only this server's emoji can be used here."), true);
                         return;
                     }
                 }

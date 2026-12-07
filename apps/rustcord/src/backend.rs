@@ -1055,7 +1055,7 @@ async fn run(mut rx: UnboundedReceiver<Command>, base: Emitter) {
                     // Asked once: a second challenge means the answer wasn't taken.
                     match crate::captcha_view::Challenge::from_error(&error) {
                         Some(challenge) if captcha.is_none() => em.emit(Event::FriendRequestCaptcha { name, challenge }),
-                        Some(_) => em.emit(Event::FriendRequest(Err("Discord didn't accept the captcha. Try again.".into()))),
+                        Some(_) => em.emit(Event::FriendRequest(Err(crate::i18n::tr("Discord didn't accept the captcha. Try again.").into()))),
                         None => em.emit(Event::FriendRequest(Err(error))),
                     }
                 });

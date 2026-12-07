@@ -421,7 +421,7 @@ impl RustCord {
                 let cancel = Rect::from_min_size(pos2(left, row.top()), vec2(w, 40.0));
                 let cr = ui.interact(cancel, egui::Id::new("group_invite_cancel"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
                 ui.painter().rect(cancel, 8.0, if cr.hovered() { rgba(151, 151, 159, 51) } else { rgba(151, 151, 159, 31) }, Stroke::new(1.0_f32, rgba(151, 151, 159, 41)));
-                ui.painter().text(cancel.center(), Align2::CENTER_CENTER, "Cancel", medium(16.0), t.text_normal);
+                ui.painter().text(cancel.center(), Align2::CENTER_CENTER, crate::i18n::tr("Cancel"), medium(16.0), t.text_normal);
                 close |= cr.clicked();
                 add |= main_button(ui, Rect::from_min_size(pos2(cancel.right() + 8.0, row.top()), vec2(w, 40.0)), "Create Message");
                 ui.add_space(24.0);

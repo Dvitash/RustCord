@@ -321,7 +321,7 @@ impl RustCord {
     fn device_subtitle(&self, input: bool) -> String {
         let id = if input { &self.voice_ui.prefs.input_device } else { &self.voice_ui.prefs.output_device };
         if id.is_none() {
-            "Default".into()
+            crate::i18n::tr("Default").into()
         } else {
             self.voice_ui.device_label(input)
         }
@@ -432,7 +432,7 @@ impl RustCord {
                             new_sub = Some((which, r.rect.top()));
                         }
                     };
-                    let profile = if custom { "Custom" } else if iso { "Voice Isolation" } else { "Studio" };
+                    let profile = crate::i18n::tr(if custom { "Custom" } else if iso { "Voice Isolation" } else { "Studio" });
                     match kind {
                         VoiceMenuKind::Input | VoiceMenuKind::CallMic => {
                             sub(ui, Sub::InputDevice, "Input Device", &in_sub);
@@ -650,7 +650,7 @@ impl RustCord {
                     match &choices {
                         Some(list) => {
                             for c in list {
-                                let label = if c.id.is_none() { "Default" } else { c.label.as_str() };
+                                let label = if c.id.is_none() { crate::i18n::tr("Default") } else { c.label.as_str() };
                                 if radio_row(ui, &t, label, c.selected).clicked() {
                                     acts.push(Act::PickDevice { input: which == Sub::InputDevice, id: c.id.clone(), name: c.name.clone() });
                                 }
@@ -678,7 +678,7 @@ impl RustCord {
                                 }
                             }
                             // As in Discord's menu and the settings page: the switches you set yourself.
-                            if radio_row(ui, &t, "Custom", custom).on_hover_text("Your own processing switches (Settings → Voice & Video).").clicked() {
+                            if radio_row(ui, &t, "Custom", custom).on_hover_text(crate::i18n::tr("Your own processing switches (Settings → Voice & Video).")).clicked() {
                                 acts.push(Act::CustomProfile);
                             }
                         }

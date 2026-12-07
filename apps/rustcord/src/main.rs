@@ -86,6 +86,7 @@ fn main() -> eframe::Result<()> {
     linux::init();
     diagnostics::close_other_instances();
     diagnostics::idle::start();
+    i18n::init();
     let demo = std::env::args().any(|a| a == "--demo");
     // The network thread and the saved login's session start now, while the
     // window, its GPU context and the fonts are being set up.
