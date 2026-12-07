@@ -1728,6 +1728,12 @@ impl RustCord {
                 log::info!("settings: {} folders, status {}", s.folders.len(), s.status);
                 self.apply_account_settings(s, true);
             }
+            // Cleared from the account's settings, as Discord web does when it runs out.
+            Event::CustomStatusExpired => {
+                log::info!("status: custom status ran out; clearing it");
+                let status = if self.store.chosen_status.is_empty() { "online".to_string() } else { self.store.chosen_status.clone() };
+                self.set_status(&status, None);
+            }
             Event::Profile { user, guild, result } => {
                 if Some(user) == self.store.me_id() {
                     if let Ok(p) = &result {
@@ -1996,6 +2002,12 @@ impl RustCord {
                         let mut raw = if d["partial"].as_bool() == Some(false) { Default::default() } else { self.account_proto.clone() };
                         raw.merge(&newer);
                         if let Ok(all) = discord::settings_proto::decode_wire(&raw.to_wire()) {
+                            // Your presence follows the status settings, as web's does.
+                            let emoji = self.status_emoji(all.custom_status.as_ref());
+                            let ps = crate::presence::Settings { status: all.status.clone(), custom: all.custom_status.clone(), emoji, afk_timeout: Some(all.afk_timeout()) };
+                            self.backend.send(crate::backend::Command::PresenceSettings(ps));
+                            self.store.chosen_status = all.status.clone();
+                            self.store.my_custom = all.custom_status.clone();
                             self.apply_account_settings(all, false);
                         }
                     }
@@ -2184,6 +2196,8 @@ impl RustCord {
 
     pub fn select_channel(&mut self, channel: Option<Id>) {
         if self.current_channel != channel {
+            // (Switching channels is using Discord, for being away.)
+            crate::presence::active();
             // Back where you were in that chat, if you'd scrolled up in it.
             self.scroll_restore.set(channel.and_then(|c| self.scroll_marks.borrow().get(&c).map(|&(m, o)| (c, m, o, 0))));
             if let Some((c, m, o, _)) = self.scroll_restore.get() {
@@ -3450,6 +3464,7 @@ impl RustCord {
         self.store.folders = s.folders;
         self.store.favorites = s.favorites;
         if with_status {
+            self.store.chosen_status = s.status.clone();
             self.store.my_status = s.status;
             self.store.my_custom = s.custom_status;
         }
@@ -4340,6 +4355,7 @@ impl eframe::App for RustCord {
             }
         }
         self.trim_memory(ctx);
+        ctx.input(|i| crate::presence::note(&i.events));
         {
             let (input, foreground) = ctx.input(|i| (!i.events.is_empty(), i.focused && i.viewport().minimized != Some(true)));
             let in_call = self.voice.is_some() || self.go_live.is_some() || !self.watching.is_empty();
