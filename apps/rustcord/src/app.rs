@@ -2596,6 +2596,7 @@ impl RustCord {
                     "settings-themes" => SettingsTab::Themes,
                     "settings-process" => SettingsTab::ProcessViewer,
                     "settings-experimental" => SettingsTab::Experimental,
+                    "settings-language" => SettingsTab::Language,
                     _ => SettingsTab::Account,
                 };
                 return;
@@ -4303,6 +4304,8 @@ impl eframe::App for RustCord {
         self.leaving_ui(ctx);
         self.incoming_call_ui(ctx);
         self.toasts_ui(ctx);
+        // Discord's locale arrived (READY) or was changed: its CJK fonts first.
+        crate::style::fonts_follow_language(ctx);
         // Everything floating is drawn: ease in what just opened, out what closed.
         crate::ui::motion::end_frame(ctx);
         self.autoscroll.after_ui(ctx);
