@@ -258,6 +258,17 @@ pub fn shortcode_of(emoji: &str) -> Option<&'static str> {
     map.get(&key(emoji)).copied()
 }
 
+/// An emoji as Discord spells it: Unicode's fully-qualified form, U+FE0F
+/// only where it belongs ("❓", "❤️"). The picker's table has the selector
+/// on more emoji, and Discord's forum tags, default reactions and poll
+/// answers refuse those spellings ("Invalid emoji id or name").
+pub fn qualified(emoji: &str) -> std::borrow::Cow<'_, str> {
+    match shortcode_of(emoji).and_then(from_shortcode) {
+        Some(e) => std::borrow::Cow::Owned(e),
+        None => std::borrow::Cow::Borrowed(emoji),
+    }
+}
+
 /// Image for an emoji sequence: Discord's Twemoji, as in its own clients.
 pub fn twemoji_url(seq: &str) -> String {
     let url = twemoji_png(seq);
@@ -312,6 +323,14 @@ mod tests {
         assert_eq!(first("❤ plain"), None);
         assert_eq!(first("1 apple"), None);
         assert_eq!(first("a"), None);
+    }
+
+    #[test]
+    fn qualified_spelling() {
+        assert_eq!(qualified("\u{2753}\u{FE0F}"), "\u{2753}");
+        assert_eq!(qualified("\u{2764}"), "\u{2764}\u{FE0F}");
+        assert_eq!(qualified("\u{1F980}"), "\u{1F980}");
+        assert_eq!(qualified("\u{1F44D}\u{1F3FD}"), "\u{1F44D}\u{1F3FD}");
     }
 
     #[test]

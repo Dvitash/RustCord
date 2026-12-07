@@ -373,7 +373,7 @@ impl RustCord {
                         let width = ui.available_width();
                         super::combo(ui, &format!("ss_webhook_channel_{}", id.0), width, selected, |ui| {
                             for o in channels.iter() {
-                                if ui.selectable_label(d.channel == Some(o.id), super::chan_job(t, o, false)).clicked() {
+                                if crate::ui::select::option(ui, d.channel == Some(o.id), super::chan_job(t, o, false)).clicked() {
                                     d.channel = Some(o.id);
                                 }
                             }

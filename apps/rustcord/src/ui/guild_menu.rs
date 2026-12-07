@@ -510,9 +510,9 @@ impl RustCord {
                     ui.label(bold(crate::i18n::tr("Mute duration")).size(14.0).color(t.header_primary));
                     ui.add_space(4.0);
                     let current = n.mute_until.as_deref().and_then(mute_until_label).unwrap_or_else(|| crate::i18n::tr("Until I turn it back on").into());
-                    egui::ComboBox::from_id_salt("gm_mute_duration").width(ui.available_width()).selected_text(current).show_ui(ui, |ui| {
+                    crate::ui::select::Select::from_id_salt("gm_mute_duration").width(ui.available_width()).selected_text(current).show_ui(ui, |ui| {
                         for (secs, label) in MUTE_TIMES {
-                            if ui.selectable_label(false, crate::i18n::tr(label)).clicked() {
+                            if crate::ui::select::option(ui, false, crate::i18n::tr(label)).clicked() {
                                 acts.push(GuildAct::Mute(secs));
                             }
                         }
@@ -550,9 +550,9 @@ impl RustCord {
                 ui.label(RichText::new(crate::i18n::tr("Add a channel to override its default notification settings")).size(13.0).color(t.text_muted));
                 ui.add_space(8.0);
                 if *override_pick {
-                    egui::ComboBox::from_id_salt("gm_override_pick").width(ui.available_width()).selected_text(crate::i18n::tr("Select a channel or category…")).show_ui(ui, |ui| {
+                    crate::ui::select::Select::from_id_salt("gm_override_pick").width(ui.available_width()).selected_text(crate::i18n::tr("Select a channel or category…")).show_ui(ui, |ui| {
                         for (id, label) in &pickable {
-                            if ui.selectable_label(false, label).clicked() {
+                            if crate::ui::select::option(ui, false, label).clicked() {
                                 channel_patch = Some((*id, json!({ "message_notifications": level })));
                                 *override_pick = false;
                             }
@@ -724,9 +724,9 @@ impl RustCord {
                 ui.spinner();
                 return;
             };
-            egui::ComboBox::from_id_salt("gm_pause_hours").width(ui.available_width()).selected_text(hours_label(*hours)).show_ui(ui, |ui| {
+            crate::ui::select::Select::from_id_salt("gm_pause_hours").width(ui.available_width()).selected_text(hours_label(*hours)).show_ui(ui, |ui| {
                 for h in PAUSE_HOURS {
-                    ui.selectable_value(hours, h, hours_label(h));
+                    crate::ui::select::option_value(ui, hours, h, hours_label(h));
                 }
             });
             ui.add_space(14.0);

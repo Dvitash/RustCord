@@ -12,7 +12,7 @@ use crate::style::{icon, icon_font, overlay, Theme};
 use chrono::{DateTime, Datelike, Duration, Local, NaiveDate, TimeZone, Timelike};
 use discord::model::{Id, Message, Poll};
 use eframe::egui::{
-    self, pos2, vec2, Align2, Color32, ComboBox, FontId, Frame, Key, Margin, Order, Pos2, Rect, RichText, ScrollArea, Sense, Shadow, Stroke,
+    self, pos2, vec2, Align2, Color32, FontId, Frame, Key, Margin, Order, Pos2, Rect, RichText, ScrollArea, Sense, Shadow, Stroke,
     TextEdit, Ui,
 };
 use reqwest::Method;
@@ -262,7 +262,7 @@ fn time_left(poll: &Poll) -> String {
 
 fn emoji_json(e: &PickedEmoji) -> Value {
     match e {
-        PickedEmoji::Unicode(s) => json!({ "name": s }),
+        PickedEmoji::Unicode(s) => json!({ "name": crate::emoji::qualified(s) }),
         PickedEmoji::Custom { id, name, animated } => json!({ "id": id.to_string(), "name": name, "animated": animated }),
     }
 }
@@ -700,9 +700,9 @@ impl RustCord {
                     };
                     ui.scope(|ui| {
                         input_look(ui, &t);
-                        ComboBox::from_id_salt("schedule_time").width(half - 24.0).selected_text(RichText::new(fmt(d.minutes)).size(15.0)).height(260.0).show_ui(ui, |ui| {
+                        crate::ui::select::Select::from_id_salt("schedule_time").width(half - 24.0).selected_text(RichText::new(fmt(d.minutes)).size(15.0)).height(260.0).show_ui(ui, |ui| {
                             for m in (0..1440).step_by(15) {
-                                ui.selectable_value(&mut d.minutes, m, fmt(m));
+                                crate::ui::select::option_value(ui, &mut d.minutes, m, fmt(m));
                             }
                         });
                     });
@@ -827,9 +827,9 @@ impl RustCord {
             let label = POLL_HOURS.iter().find(|(h, _)| *h == d.hours).map(|(_, l)| crate::i18n::tr(l)).unwrap_or(crate::i18n::tr("24 hours"));
             ui.scope(|ui| {
                 input_look(ui, &t);
-                ComboBox::from_id_salt("poll_duration").width(ui.available_width() - 8.0).selected_text(RichText::new(label).size(15.0)).show_ui(ui, |ui| {
+                crate::ui::select::Select::from_id_salt("poll_duration").width(ui.available_width() - 8.0).selected_text(RichText::new(label).size(15.0)).show_ui(ui, |ui| {
                     for (h, l) in POLL_HOURS {
-                        ui.selectable_value(&mut d.hours, *h, crate::i18n::tr(l));
+                        crate::ui::select::option_value(ui, &mut d.hours, *h, crate::i18n::tr(l));
                     }
                 });
             });
@@ -1435,9 +1435,9 @@ impl RustCord {
                             .unwrap_or_default();
                         let combo = |ui: &mut Ui, list: &[(String, String)], value: &mut String, salt: &str| {
                             let shown = list.iter().find(|(v, _)| v == value).map(|(_, n)| n.clone()).unwrap_or_else(|| hint.clone());
-                            ComboBox::from_id_salt((salt, name.as_str())).width(ui.available_width() - 8.0).selected_text(shown).height(240.0).show_ui(ui, |ui| {
+                            crate::ui::select::Select::from_id_salt((salt, name.as_str())).width(ui.available_width() - 8.0).selected_text(shown).height(240.0).show_ui(ui, |ui| {
                                 for (v, n) in list {
-                                    ui.selectable_value(value, v.clone(), n.as_str());
+                                    crate::ui::select::option_value(ui, value, v.clone(), n.as_str());
                                 }
                             });
                         };

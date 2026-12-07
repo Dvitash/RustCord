@@ -1116,6 +1116,15 @@ pub struct Channel {
     pub default_sort_order: Option<u8>,
     /// Forum channels: the reaction offered on every post.
     pub default_reaction_emoji: Option<DefaultReaction>,
+    /// Forum channels: 0 not set, 1 list, 2 gallery.
+    pub default_forum_layout: Option<u8>,
+    /// Forum channels: how the tag filter matches, "match_some" or "match_all".
+    pub default_tag_setting: Option<String>,
+    /// Forum channels: slowmode, in seconds, for messages in new posts.
+    pub default_thread_rate_limit_per_user: Option<u32>,
+    /// Minutes without activity after which new threads and posts leave the
+    /// channel list (60, 1440, 4320 or 10080).
+    pub default_auto_archive_duration: Option<u32>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
@@ -1128,7 +1137,11 @@ pub struct DefaultReaction {
 impl Channel {
     pub const FLAG_PINNED: u32 = 1 << 1;
     pub const FLAG_REQUIRE_TAG: u32 = 1 << 4;
+    /// Media channels: no download button on the media.
+    pub const FLAG_HIDE_MEDIA_DOWNLOADS: u32 = 1 << 15;
     pub const FLAG_OBFUSCATED: u32 = 1 << 17;
+    /// "Spoiler Channel": its content stays hidden until you choose to view it.
+    pub const FLAG_SPOILER: u32 = 1 << 21;
 
     /// A thread that has been archived (it leaves the channel list).
     pub fn archived(&self) -> bool {

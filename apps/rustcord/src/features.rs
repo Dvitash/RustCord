@@ -26,13 +26,33 @@ pub enum PickerTarget {
     Insert { channel: Id },
     /// The emoji beside one of the poll draft's answers.
     PollAnswer(usize),
+    /// A field of a forum's Channel Settings (its server's emoji only).
+    Settings { channel: Id, slot: EmojiSlot },
+}
+
+/// Where a Channel Settings pick goes.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum EmojiSlot {
+    /// Into the post guidelines, at the caret.
+    Guidelines,
+    /// The forum's default reaction.
+    Reaction,
+    /// The tag being created or edited.
+    Tag,
+}
+
+impl EmojiSlot {
+    /// Where the pick waits (egui temp data) for the settings screen.
+    pub fn pick_id() -> egui::Id {
+        egui::Id::new("settings_emoji_pick")
+    }
 }
 
 impl PickerTarget {
     /// The channel the emoji goes to (a poll's: the poll draft's).
     pub fn channel(&self, poll: Option<&PollDraft>) -> Option<Id> {
         match self {
-            Self::React { channel, .. } | Self::Insert { channel } => Some(*channel),
+            Self::React { channel, .. } | Self::Insert { channel } | Self::Settings { channel, .. } => Some(*channel),
             Self::PollAnswer(_) => poll.map(|p| p.channel),
             Self::StatusReact { .. } => None,
         }
@@ -119,8 +139,10 @@ pub struct ComposeTools {
     /// Put the cursor in the composer next frame.
     pub focus_composer: bool,
     /// You clicked away from this channel's message box: it stays without the
-    /// cursor until you click it again (or change channel).
+    /// cursor until you click it again, type, or change channel.
     pub blurred: Option<Id>,
+    /// Discord's "Your message is too long." alert: (the message's length, the limit).
+    pub too_long: Option<(usize, usize)>,
     /// The expression picker (GIFs / Stickers / Emoji tabs) over the composer.
     pub expression: Option<ExpressionPicker>,
     /// The composer's GIF, sticker and emoji buttons this frame: a click
@@ -494,6 +516,19 @@ pub struct LocalPrefs {
     pub experiments: Experiments,
     /// Sites whose links open without "Leaving RustCord" (their subdomains too).
     pub trusted_domains: Vec<String>,
+    /// Each forum's Sort & View choices, by channel id.
+    pub forum_views: std::collections::HashMap<String, ForumView>,
+    /// Forums whose "Get Started" checklist you dismissed.
+    pub forum_setup_hidden: Vec<String>,
+}
+
+/// What you picked in a forum's Sort & View menu (None: the forum's default).
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct ForumView {
+    pub by_creation: Option<bool>,
+    pub gallery: Option<bool>,
+    pub match_all: Option<bool>,
 }
 
 /// Settings → Experimental: RustCord features still being tried out.
@@ -586,6 +621,8 @@ impl Default for LocalPrefs {
             animate_stickers: 0,
             experiments: Experiments::default(),
             trusted_domains: Vec::new(),
+            forum_views: Default::default(),
+            forum_setup_hidden: Vec::new(),
         }
     }
 }
@@ -854,6 +891,21 @@ impl RustCord {
                 };
                 self.emoji_picker = None;
                 self.status_interaction(user, &status, "Reacted", &emoji);
+                return;
+            }
+            (PickerTarget::Settings { channel, slot }, _) => {
+                // Discord offers a server's own emoji here, and Unicode ones.
+                if let PickedEmoji::Custom { id, .. } = &picked {
+                    let guild = self.store.channels.get(channel).and_then(|c| c.guild_id);
+                    let own = guild.and_then(|g| self.store.guilds.get(&g)).is_some_and(|g| g.guild.emojis.iter().any(|e| e.id == Some(*id)));
+                    if !own {
+                        self.toast("Only this server's emoji can be used here.", true);
+                        return;
+                    }
+                }
+                let slot = *slot;
+                self.ctx.data_mut(|d| d.insert_temp(EmojiSlot::pick_id(), (slot, picked.clone())));
+                self.emoji_picker = None;
                 return;
             }
             (PickerTarget::PollAnswer(i), _) => {

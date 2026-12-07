@@ -159,6 +159,9 @@ impl RustCord {
         let t = self.theme.clone();
         let (pos, opened) = (picker.pos, picker.opened_frame);
         let reacting = matches!(picker.target, PickerTarget::React { .. });
+        // Over Channel Settings and its dialogs (`server_settings_ui` keeps it
+        // just above the tag dialog).
+        let order = if matches!(picker.target, PickerTarget::Settings { .. }) { Order::Tooltip } else { Order::Foreground };
         let channel = picker.target.channel(self.compose.poll.as_ref());
         // Its lists: your frecency settings and the server's top emoji.
         let guild = channel.and_then(|c| self.store.channels.get(&c)).and_then(|c| c.guild_id);
@@ -173,7 +176,7 @@ impl RustCord {
         let (w, h) = (expression::REACT_W, expression::REACT_H);
         let mut picked = None;
         let area = egui::Area::new(egui::Id::new("emoji_picker"))
-            .order(Order::Foreground)
+            .order(order)
             .fixed_pos(pos)
             .constrain(true)
             .show(ctx, |ui| {
@@ -199,9 +202,12 @@ impl RustCord {
         }
         if let Some((value, keep)) = picked {
             self.pick_emoji(value, keep);
-        } else if (area.response.clicked_elsewhere() && ctx.cumulative_pass_nr() > opened + 1)
-            || ctx.input(|i| i.key_pressed(Key::Escape))
-        {
+        } else if area.response.clicked_elsewhere() && ctx.cumulative_pass_nr() > opened + 1 {
+            self.emoji_picker = None;
+            // (So a dialog underneath doesn't take the same click as its own.)
+            ctx.data_mut(|d| d.insert_temp(dismissed_id(), ctx.cumulative_pass_nr()));
+        } else if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape)) {
+            // (Taken, so it doesn't also close the dialog underneath.)
             self.emoji_picker = None;
         }
         if self.emoji_picker.is_none() {
@@ -858,4 +864,9 @@ pub(super) fn group_digits(n: u64) -> String {
         out.push(c);
     }
     out
+}
+
+/// The pass a click off the emoji picker closed it in.
+pub fn dismissed_id() -> egui::Id {
+    egui::Id::new("emoji_picker_dismissed")
 }

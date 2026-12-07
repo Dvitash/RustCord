@@ -372,10 +372,10 @@ impl RustCord {
 
                 let received = rows.iter().filter(|r| r.kind == 3).count();
                 let title = |n: usize| match tab {
-                    FriendsTab::Online => crate::i18n::trf("Online – {n}", &[("n", &n)]),
-                    FriendsTab::All => crate::i18n::trf("All friends – {n}", &[("n", &n)]),
-                    FriendsTab::Pending => crate::i18n::trf("Received – {n}", &[("n", &n)]),
-                    _ => crate::i18n::trf("Blocked – {n}", &[("n", &n)]),
+                    FriendsTab::Online => crate::i18n::trf("Online — {n}", &[("n", &n)]),
+                    FriendsTab::All => crate::i18n::trf("All friends — {n}", &[("n", &n)]),
+                    FriendsTab::Pending => crate::i18n::trf("Received — {n}", &[("n", &n)]),
+                    _ => crate::i18n::trf("Blocked — {n}", &[("n", &n)]),
                 };
                 let section = |ui: &mut Ui, text: String| {
                     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 50.0), Sense::hover());
@@ -406,7 +406,7 @@ impl RustCord {
                             if i > 0 {
                                 ui.add_space(8.0);
                             }
-                            section(ui, crate::i18n::trf("Sent – {n}", &[("n", &(rows.len() - received))]));
+                            section(ui, crate::i18n::trf("Sent — {n}", &[("n", &(rows.len() - received))]));
                             prev_hovered = true;
                         }
                         let (a, hovered) = self.friend_row(ui, &t, row, prev_hovered);
@@ -996,7 +996,7 @@ impl RustCord {
         });
         let name = self.add_friend_input.trim().to_string();
         if send && !name.is_empty() {
-            self.backend.send(crate::backend::Command::SendFriendRequest(name));
+            self.backend.send(crate::backend::Command::SendFriendRequest { name, captcha: None });
         }
     }
 
@@ -1088,7 +1088,7 @@ impl RustCord {
         let now = now_ms();
         CentralPanel::default().frame(Frame::none().fill(t.page(t.bg_primary)).inner_margin(Margin { left: 14.0, right: 16.0, top: 16.0, bottom: 0.0 })).show_inside(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
-            let title = if spam_tab { crate::i18n::trf("Spam – {n}", &[("n", &reqs.len())]) } else { crate::i18n::trf("Pending requests – {n}", &[("n", &reqs.len())]) };
+            let title = if spam_tab { crate::i18n::trf("Spam — {n}", &[("n", &reqs.len())]) } else { crate::i18n::trf("Pending requests — {n}", &[("n", &reqs.len())]) };
             let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::hover());
             ui.painter().text(pos2(r.left() + 10.0, r.center().y), Align2::LEFT_CENTER, title, FontId::proportional(14.0), t.text_muted);
             if reqs.is_empty() {

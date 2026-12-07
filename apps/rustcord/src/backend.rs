@@ -90,7 +90,9 @@ pub enum Command {
     /// Accept (true) / ignore a message request.
     AnswerRequest { channel: Id, accept: bool },
     FetchRequestPreviews(Vec<Id>),
-    SendFriendRequest(String),
+    /// A friend request by username (Friends → Add Friend), with the answer
+    /// to the captcha Discord asked for on the first try.
+    SendFriendRequest { name: String, captcha: Option<discord::model::CaptchaAnswer> },
     /// Game names / icons for Game Collection.
     FetchApps(Vec<Id>),
     /// Ignore someone (Discord's "Ignore"), or stop ignoring them.
@@ -198,6 +200,8 @@ pub enum Event {
     SendFailed { channel: Id, nonce: String, error: String },
     /// Discord wants a captcha solved before it takes this friend request.
     FriendCaptcha { user: Id, challenge: crate::captcha_view::Challenge, stranger: bool },
+    /// Discord wants a captcha solved before it takes this friend request by username.
+    FriendRequestCaptcha { name: String, challenge: crate::captcha_view::Challenge },
     /// Accepting this person's friend request needs confirming: you share
     /// no friends or small servers with them.
     FriendStranger { user: Id },
@@ -844,27 +848,13 @@ async fn run(mut rx: UnboundedReceiver<Command>, base: Emitter) {
                 tokio::spawn(async move {
                     // Connect with the status you had last time (cached); the
                     // settings themselves come with READY. Without a cache
-                    // (first run), read them first, so an invisible account
-                    // never flashes online.
-                    let presence = match presence_cache::load() {
-                        Some(p) => p,
-                        None => match tokio::time::timeout(std::time::Duration::from_secs(6), http2.settings_proto()).await {
-                            Ok(Ok(s)) => {
-                                let p = gateway::presence_payload(&s.status, s.custom_status.as_ref());
-                                presence_cache::save(&p);
-                                em2.emit(Event::Settings(s));
-                                p
-                            }
-                            Ok(Err(e)) => {
-                                log::warn!("settings: couldn't read account settings: {e}");
-                                gateway::presence_payload("online", None)
-                            }
-                            Err(_) => {
-                                log::warn!("settings: timed out reading account settings");
-                                gateway::presence_payload("online", None)
-                            }
-                        },
-                    };
+                    // (first run), connect with none, as Discord web does when
+                    // it starts: Discord keeps the account's own status (an
+                    // invisible account stays invisible), and READY's settings
+                    // follow. Nothing is asked of the API before READY: web
+                    // doesn't, and a fresh login's first API request was where
+                    // Discord ended it (#153).
+                    let presence = presence_cache::load().unwrap_or(serde_json::Value::Null);
                     log::info!("gateway: connecting");
                     let sent = presence.clone();
                     let emit = move |e: GatewayEvent| {
@@ -1054,11 +1044,20 @@ async fn run(mut rx: UnboundedReceiver<Command>, base: Emitter) {
                     }
                 });
             }
-            Command::SendFriendRequest(name) => {
+            Command::SendFriendRequest { name, captcha } => {
                 let (http, em) = (http.clone(), em.clone());
                 tokio::spawn(async move {
-                    let r = http.send_friend_request(&name).await.map(|_| name).map_err(|e| format!("{e:#}"));
-                    em.emit(Event::FriendRequest(r));
+                    let Err(e) = http.send_friend_request(&name, captcha.as_ref()).await else {
+                        em.emit(Event::FriendRequest(Ok(name)));
+                        return;
+                    };
+                    let error = format!("{e:#}");
+                    // Asked once: a second challenge means the answer wasn't taken.
+                    match crate::captcha_view::Challenge::from_error(&error) {
+                        Some(challenge) if captcha.is_none() => em.emit(Event::FriendRequestCaptcha { name, challenge }),
+                        Some(_) => em.emit(Event::FriendRequest(Err("Discord didn't accept the captcha. Try again.".into()))),
+                        None => em.emit(Event::FriendRequest(Err(error))),
+                    }
                 });
             }
             Command::FetchQuests => {

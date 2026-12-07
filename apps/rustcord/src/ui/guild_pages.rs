@@ -11,7 +11,7 @@ use crate::style::{icon, icon_font, overlay, Theme};
 use chrono::{DateTime, Local, NaiveDate, TimeZone, Timelike, Utc};
 use discord::model::{channel_kind, permissions, Guild, Id, Role, User};
 use eframe::egui::{
-    self, pos2, vec2, Align2, CentralPanel, Color32, ComboBox, FontId, Frame, Key, Margin, Order, Pos2, Rect, Response,
+    self, pos2, vec2, Align2, CentralPanel, Color32, FontId, Frame, Key, Margin, Order, Pos2, Rect, Response,
     RichText, Rounding, ScrollArea, Sense, Shadow, Stroke, TextEdit, TopBottomPanel, Ui,
 };
 use reqwest::Method;
@@ -1149,9 +1149,9 @@ impl RustCord {
                                     3 => "Newest accounts",
                                     _ => "Oldest accounts",
                                 };
-                                ComboBox::from_id_salt("gp_members_sort").width(170.0).selected_text(RichText::new(crate::i18n::trf("Sort: {sort}", &[("sort", &crate::i18n::tr(label(m.sort)))])).size(13.0)).show_ui(ui, |ui| {
+                                crate::ui::select::Select::from_id_salt("gp_members_sort").width(190.0).field_height(32.0).selected_text(RichText::new(crate::i18n::trf("Sort: {sort}", &[("sort", &crate::i18n::tr(label(m.sort)))])).size(13.0)).show_ui(ui, |ui| {
                                     for s in 1..=4u8 {
-                                        ui.selectable_value(&mut m.sort, s, crate::i18n::tr(label(s)));
+                                        crate::ui::select::option_value(ui, &mut m.sort, s, crate::i18n::tr(label(s)));
                                     }
                                 });
                                 if m.sort != before {
@@ -1315,9 +1315,9 @@ impl RustCord {
                         ui.scope(|ui| {
                             input_look(ui, &t);
                             let before = m.per_page;
-                            ComboBox::from_id_salt("gp_members_per_page").width(56.0).selected_text(m.per_page.to_string()).show_ui(ui, |ui| {
+                            crate::ui::select::Select::from_id_salt("gp_members_per_page").width(76.0).field_height(32.0).selected_text(m.per_page.to_string()).show_ui(ui, |ui| {
                                 for n in [12usize, 25, 50, 100] {
-                                    ui.selectable_value(&mut m.per_page, n, n.to_string());
+                                    crate::ui::select::option_value(ui, &mut m.per_page, n, n.to_string());
                                 }
                             });
                             if m.per_page != before {
@@ -1789,9 +1789,9 @@ impl RustCord {
                                 let current = d.channel.and_then(|id| chans.iter().find(|c| c.0 == id)).map(|c| c.2.clone()).unwrap_or_else(|| crate::i18n::tr("Pick a channel").into());
                                 ui.scope(|ui| {
                                     input_look(ui, &t);
-                                    ComboBox::from_id_salt("event_channel").width(width - 56.0).height(260.0).selected_text(RichText::new(current).size(14.5)).show_ui(ui, |ui| {
+                                    crate::ui::select::Select::from_id_salt("event_channel").width(width - 56.0).height(260.0).selected_text(RichText::new(current).size(14.5)).show_ui(ui, |ui| {
                                         for (id, _, name) in chans.iter().filter(|c| c.1 == want) {
-                                            ui.selectable_value(&mut d.channel, Some(*id), name.as_str());
+                                            crate::ui::select::option_value(ui, &mut d.channel, Some(*id), name.as_str());
                                         }
                                     });
                                 });
@@ -1822,9 +1822,9 @@ impl RustCord {
                                         field_label(ui, &t, label_t, true);
                                         ui.scope(|ui| {
                                             input_look(ui, &t);
-                                            ComboBox::from_id_salt(format!("{salt}_time")).width(half - 24.0).height(260.0).selected_text(RichText::new(clock(*mins)).size(14.5)).show_ui(ui, |ui| {
+                                            crate::ui::select::Select::from_id_salt(format!("{salt}_time")).width(half - 24.0).height(260.0).selected_text(RichText::new(clock(*mins)).size(14.5)).show_ui(ui, |ui| {
                                                 for m in (0..1440).step_by(15) {
-                                                    ui.selectable_value(mins, m, clock(m));
+                                                    crate::ui::select::option_value(ui, mins, m, clock(m));
                                                 }
                                             });
                                         });

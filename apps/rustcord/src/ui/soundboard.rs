@@ -357,11 +357,22 @@ impl RustCord {
                         if !frequent.is_empty() {
                             section(ui, "Frequently Used", None, Some("\u{E823}"), frequent.iter().map(|(_, s)| s).collect());
                         }
-                        for (g, name, icon_url) in &guilds {
-                            let list: Vec<&Sound> = self.soundboard.guild_sounds.get(g).map(|l| l.iter().collect()).unwrap_or_default();
-                            section(ui, name, icon_url.clone(), None, list);
+                        // Discord web's order: the call's server first. With Nitro every
+                        // server's sounds can play, so they come next and Discord's own
+                        // last; without it Discord's come before the servers you can't
+                        // play from, which otherwise buried them.
+                        let sounds_of = |g: &Id| -> Vec<&Sound> { self.soundboard.guild_sounds.get(g).map(|l| l.iter().collect()).unwrap_or_default() };
+                        let (here, elsewhere): (Vec<_>, Vec<_>) = guilds.iter().partition(|(g, _, _)| Some(*g) == call_guild);
+                        for (g, name, icon_url) in here {
+                            section(ui, name, icon_url.clone(), None, sounds_of(g));
                         }
-                        if !defaults.is_empty() {
+                        if !nitro && !defaults.is_empty() {
+                            section(ui, "Discord", None, Some(SOUNDBOARD), defaults.iter().collect());
+                        }
+                        for (g, name, icon_url) in elsewhere {
+                            section(ui, name, icon_url.clone(), None, sounds_of(g));
+                        }
+                        if nitro && !defaults.is_empty() {
                             section(ui, "Discord", None, Some(SOUNDBOARD), defaults.iter().collect());
                         }
                         if loading {

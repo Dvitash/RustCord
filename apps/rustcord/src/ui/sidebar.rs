@@ -1463,7 +1463,7 @@ impl RustCord {
         let mut toggle = None;
         let mut voice_profile: Option<(discord::model::User, egui::Pos2)> = None;
         let mut voice_menu: Option<(Id, Id, egui::Pos2)> = None;
-        let mut stream_hover: Option<(Id, Id, egui::Pos2)> = None;
+        let mut stream_hover: Option<(Id, Id, egui::Pos2, Rect)> = None;
         let mut watch_stream: Option<(Id, Id)> = None;
         let mut join_voice: Option<Id> = None;
         let mut channel_menu: Option<(Id, egui::Pos2)> = None;
@@ -1682,7 +1682,7 @@ impl RustCord {
                             let fg = if vresp.hovered() { t.interactive_hover } else { t.channel_default };
                             super::paint_text_emoji(ui, &p, pos2(av.right() + 8.0, r.center().y), &uname, FontId::proportional(14.0), fg);
                             if flags.streaming && vresp.hovered() {
-                                stream_hover = Some((uid, *id, pos2(ui.max_rect().right() + 8.0, row.top() - 40.0)));
+                                stream_hover = Some((uid, *id, pos2(ui.max_rect().right() + 8.0, row.top() - 40.0), r));
                             }
                             if vresp.secondary_clicked() {
                                 voice_menu = Some((uid, *id, vresp.interact_pointer_pos().unwrap_or(row.center())));
@@ -1708,12 +1708,15 @@ impl RustCord {
         if let Some((uid, channel, at)) = voice_menu {
             self.toggle_voice_menu(super::voice_menu::VoiceMenuKind::User(uid, channel), Rect::from_min_size(at, vec2(1.0, 1.0)));
         }
-        if let Some((uid, ch, at)) = stream_hover {
-            let frame = self.ctx.cumulative_pass_nr();
+        if let Some((uid, channel, at, row)) = stream_hover {
+            let seen = self.ctx.input(|i| i.time);
             // A newly hovered streamer moves the card; the same one just keeps it.
             match self.golive_ui.card.as_mut() {
-                Some(c) if c.0 == uid => c.3 = frame,
-                _ => self.golive_ui.card = Some((uid, ch, at, frame)),
+                Some(c) if c.streamer == uid => {
+                    c.seen = seen;
+                    c.row = row;
+                }
+                _ => self.golive_ui.card = Some(crate::golive::StreamCard { streamer: uid, channel, at, row, seen, shown: None }),
             }
         }
         if let Some((uid, ch)) = watch_stream {
@@ -1723,7 +1726,14 @@ impl RustCord {
             self.channel_drag = Some(id);
         }
         if let Some(id) = join_voice {
+            // Discord web opens the call you switch to when you were looking at the one
+            // you're in; otherwise the page you're on stays (clicking the channel you're
+            // already in opens it, in `join_voice`).
+            let watching_call = self.voice.as_ref().is_some_and(|v| self.current_channel == Some(v.channel));
             self.join_voice(id);
+            if watching_call {
+                self.open_call_view();
+            }
         }
         if let Some((id, at)) = channel_menu {
             self.open_channel_menu(id, at);
@@ -1748,7 +1758,8 @@ impl RustCord {
         }
     }
 
-    /// Home: Friends + the DM list. Returns true if "+" (new DM) was clicked.
+    /// Home: Friends + the DM list. The "+" opens the New Message dialog;
+    /// returns true only when the quick switcher should open.
     fn home_list(&mut self, ui: &mut Ui, t: &Theme) -> bool {
         // Discord's rows sit exactly 40 (pages) / 44 (DMs) px apart.
         ui.spacing_mut().item_spacing.y = 0.0;
@@ -1818,7 +1829,7 @@ impl RustCord {
         let pr = Rect::from_center_size(pos2(hr.right() - 24.0, hr.center().y), vec2(18.0, 18.0));
         let pb = ui.interact(pr, ui.id().with("dm_plus"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
         ui.painter().text(pr.center(), Align2::CENTER_CENTER, icon::ADD, icon_font(12.0), if pb.hovered() { t.header_primary } else { t.channel_default });
-        let plus = pb.on_hover_text(crate::i18n::tr("Create DM")).clicked();
+        let plus = pb.on_hover_text(crate::i18n::tr("Create Message")).clicked();
 
         let mut select = None;
         // Pinned DMs first (Discord: its own group, newest message first like the rest).
@@ -1991,7 +2002,10 @@ impl RustCord {
         if let Some(id) = select {
             self.select_channel(Some(id));
         }
-        plus
+        if plus {
+            self.open_create_dm();
+        }
+        false
     }
 
     /// Right-click on a DM or group DM (in the DM list or on the server rail).

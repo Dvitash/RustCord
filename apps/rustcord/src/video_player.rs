@@ -286,8 +286,17 @@ impl VideoPlayer {
                 self.audio_started = true;
                 sink.play();
             }
-            if finished && !sink.is_paused() {
-                sink.pause();
+            // follow the videos state every frame, not just on the edges
+            // otherwise a replay/seek after the end gets repaused by the stale finished flag and never resumes
+            if self.audio_started {
+                let want_paused = paused || finished;
+                if want_paused != sink.is_paused() {
+                    if want_paused {
+                        sink.pause();
+                    } else {
+                        sink.play();
+                    }
+                }
             }
         }
     }
@@ -296,6 +305,10 @@ impl VideoPlayer {
     pub fn toggle(&mut self) {
         let finished = self.shared.lock().map(|s| s.finished).unwrap_or(false);
         if finished {
+            // clear it now so pump() doesnt repause the sound in the gap before the video thread notices the seek
+            if let Ok(mut s) = self.shared.lock() {
+                s.finished = false;
+            }
             self.seek_to(0.0);
             self.ctl.paused.store(false, Ordering::Relaxed);
             if let Some(s) = &self.sink {

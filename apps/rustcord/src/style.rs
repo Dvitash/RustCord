@@ -643,6 +643,8 @@ impl Theme {
         v.image_loading_spinners = false;
         ctx.set_visuals(v);
         ctx.style_mut(|s| s.spacing.menu_margin = egui::Margin::symmetric(12.0, 8.0));
+        // For widgets drawn without a theme at hand (the dropdowns' rows).
+        ctx.data_mut(|d| d.insert_temp(crate::ui::select::theme_id(), self.clone()));
     }
 }
 

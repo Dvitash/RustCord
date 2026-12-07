@@ -17,18 +17,40 @@ pub fn is_audio(filename: &str, content_type: Option<&str>) -> bool {
 
 /// Decode audio bytes. Symphonia can't always sniff a bare MP3 (no ID3 tag, which
 /// is how Discord serves soundboard sounds), so retry with format hints.
+/// always pass byte length + seekable so duration + seeking work on MP3s
 fn decode(bytes: Arc<[u8]>) -> Result<Decoder<Cursor<Arc<[u8]>>>, String> {
-    let first = match Decoder::new(Cursor::new(bytes.clone())) {
-        Ok(d) => return Ok(d),
-        Err(e) => e.to_string(),
-    };
+    if bytes.is_empty() {
+        return Err("empty audio file".into());
+    }
+
     let len = bytes.len() as u64;
-    for hint in ["mp3", "ogg", "wav", "flac"] {
-        if let Ok(d) = Decoder::builder().with_data(Cursor::new(bytes.clone())).with_byte_len(len).with_hint(hint).build() {
-            return Ok(d);
+    let mut last_err = String::new();
+
+    // prefer the builder path so we always have byte_len + seekable.
+    for hint in [None, Some("mp3"), Some("ogg"), Some("wav"), Some("flac"), Some("m4a"), Some("aac")] {
+        let mut builder = Decoder::builder()
+            .with_data(Cursor::new(bytes.clone()))
+            .with_byte_len(len)
+            .with_seekable(true);
+
+        if let Some(h) = hint {
+            builder = builder.with_hint(h);
+        }
+
+        match builder.build() {
+            Ok(d) => return Ok(d),
+            Err(e) => last_err = e.to_string(),
         }
     }
-    Err(first)
+
+    // last resort (should almost never hit)
+    Decoder::new(Cursor::new(bytes)).map_err(|e| {
+        if last_err.is_empty() {
+            e.to_string()
+        } else {
+            format!("{e} (also tried hints: {last_err})")
+        }
+    })
 }
 
 pub struct Playing {
@@ -211,18 +233,29 @@ impl AudioPlayer {
         if let Some(old) = self.current.take() {
             old.sink.stop();
         }
+
         if self.output.is_none() {
-            let mut out = DeviceSinkBuilder::open_default_sink().map_err(|e| crate::i18n::trf("No audio output device: {e}", &[("e", &e)]))?;
+            let mut out = DeviceSinkBuilder::open_default_sink()
+                .map_err(|e| crate::i18n::trf("No audio output device: {e}", &[("e", &e)]))?;
             out.log_on_drop(false);
             self.output = Some(out);
         }
+
         let output = self.output.as_ref().expect("output initialised");
+
         let decoder = decode(bytes).map_err(|e| crate::i18n::trf("Can't play this file: {e}", &[("e", &e)]))?;
         let duration = decoder.total_duration();
+
         let sink = Sink::connect_new(output.mixer());
         sink.set_volume(if self.muted { 0.0 } else { 1.0 });
         sink.append(decoder);
-        self.current = Some(Playing { url: url.to_string(), sink, duration });
+        sink.play(); // force start - connect_new can leave it paused on first open
+
+        self.current = Some(Playing {
+            url: url.to_string(),
+            sink,
+            duration,
+        });
         Ok(())
     }
 
@@ -273,9 +306,19 @@ impl AudioPlayer {
     }
 
     pub fn seek(&mut self, url: &str, fraction: f32) {
+        let fraction = fraction.clamp(0.0, 1.0);
+
+        // track already ended: the sink is empty and seeking it does nothing, so start it again first (same as pressing play on a finished track)
+        let ended = self.current.as_ref().is_some_and(|p| p.url == url && p.sink.empty());
+        if ended {
+            if let Some(bytes) = self.cache.get(url).cloned() {
+                let _ = self.start(url, bytes);
+            }
+        }
+
         if let Some(p) = self.current.as_ref().filter(|p| p.url == url) {
             if let Some(d) = p.duration {
-                let _ = p.sink.try_seek(d.mul_f32(fraction.clamp(0.0, 1.0)));
+                let _ = p.sink.try_seek(d.mul_f32(fraction));
             }
         }
     }

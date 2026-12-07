@@ -13,7 +13,7 @@ use super::{paint_avatar, toggle_switch};
 use crate::app::{RustCord, SettingsTab};
 use crate::style::{bold, icon, icon_font, overlay, Theme};
 use eframe::egui::{
-    self, pos2, vec2, Align, Align2, Button, CollapsingHeader, Color32, ComboBox, FontId, Frame, Grid, Key, Layout, Margin, Order, Rect, RichText,
+    self, pos2, vec2, Align, Align2, Button, CollapsingHeader, Color32, FontId, Frame, Grid, Key, Layout, Margin, Order, Rect, RichText,
     ScrollArea, Sense, Slider, Stroke, TextEdit, Ui,
 };
 use discord::model::Id;
@@ -107,9 +107,9 @@ fn setting_widget(ui: &mut Ui, t: &Theme, salt: usize, def: &SettingDef, current
             let cur_label = options.iter().find(|(v, _)| *v == cur).map(|(_, l)| *l).unwrap_or(cur.as_str());
             ui.horizontal(|ui| {
                 ui.label(RichText::new(def.label).color(t.header_primary));
-                ComboBox::from_id_salt(("setting", salt, def.key)).selected_text(cur_label).show_ui(ui, |ui| {
+                crate::ui::select::Select::from_id_salt(("setting", salt, def.key)).width(220.0).selected_text(cur_label).show_ui(ui, |ui| {
                     for (value, label) in options.iter() {
-                        if ui.selectable_label(cur == *value, *label).clicked() {
+                        if crate::ui::select::option(ui, cur == *value, *label).clicked() {
                             out = Some(SettingValue::Text(value.to_string()));
                         }
                     }
@@ -468,10 +468,9 @@ fn choice_row(ui: &mut Ui, t: &Theme, id: &str, title: &str, desc: &str, options
         let w = ui.available_width() - 236.0;
         row_text(ui, t, title, desc, w, false);
         ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-            ui.spacing_mut().button_padding = vec2(12.0, 8.0);
-            ComboBox::from_id_salt(("settings_choice", id)).width(196.0).selected_text(RichText::new(crate::i18n::tr(options.get(current).copied().unwrap_or(""))).size(14.0).color(t.text_normal)).show_ui(ui, |ui| {
+            crate::ui::select::Select::from_id_salt(("settings_choice", id)).width(196.0).selected_text(crate::i18n::tr(options.get(current).copied().unwrap_or(""))).show_ui(ui, |ui| {
                 for (i, o) in options.iter().enumerate() {
-                    if ui.selectable_label(i == current, crate::i18n::tr(o)).clicked() && i != current {
+                    if crate::ui::select::option(ui, i == current, crate::i18n::tr(o)).clicked() && i != current {
                         pick = Some(i);
                     }
                 }
@@ -812,15 +811,16 @@ impl RustCord {
         // Clicking off the window (on the dimmed app) closes it.
         close |= !dialog && super::pressed_outside(ctx, modal);
         egui::Area::new(egui::Id::new("settings_window")).order(Order::Foreground).fixed_pos(modal.min).show(ctx, |ui| {
-            // (Not while one of its dropdowns is open: that list is a layer of
-            // its own, and raising the window every frame buried it.)
+            // (Not while a popup is open: egui's colour pickers are layers of
+            // their own, and raising the window every frame buried them.
+            // RustCord's dropdowns keep themselves above the window.)
             let me = ui.layer_id();
             if !ui.ctx().memory(|m| m.any_popup_open()) {
                 ui.ctx().move_to_top(me);
             } else {
-                // egui puts a list on top only the first time it's ever shown:
-                // opened again, it comes back where it was left, under this
-                // window. Lift whatever is showing below.
+                // egui puts a popup on top only the first time it's ever
+                // shown: opened again, it comes back where it was left, under
+                // this window. Lift whatever is showing below.
                 let below: Vec<egui::LayerId> = ui.ctx().memory(|m| {
                     let areas = m.areas();
                     m.layer_ids().take_while(|l| *l != me).filter(|l| l.order == Order::Foreground && l.id != egui::Id::new("settings_bg") && areas.is_visible(l)).collect()
@@ -1275,8 +1275,17 @@ impl RustCord {
             ui.spinner();
             return;
         };
-        let profile = self.profiles.get(&(me.id, None)).and_then(|r| r.as_ref().ok()).cloned();
-        self.want_profile(me.id, None);
+        // The boxes start from your profile, so wait for it: boxes filled
+        // before it arrived stayed empty, and saving them erased your
+        // pronouns and bio.
+        let profile = match self.profiles.get(&(me.id, None)) {
+            Some(r) => r.as_ref().ok().cloned(),
+            None => {
+                self.want_profile(me.id, None);
+                ui.spinner();
+                return;
+            }
+        };
         // Edit buffers live in egui memory until saved.
         let id = egui::Id::new("settings_profile_edit");
         let mut edit: (String, String, String) = ui.data(|d| d.get_temp(id)).unwrap_or_else(|| {
@@ -1322,7 +1331,18 @@ impl RustCord {
                 ui.add_space(8.0);
                 let name = if edit.0.trim().is_empty() { me.username.clone() } else { edit.0.clone() };
                 ui.label(RichText::new(name).font(strong(20.0)).color(t.header_primary));
-                ui.label(RichText::new(&me.username).size(14.0).color(t.text_normal));
+                // "username • pronouns" on one row, as Discord's profile editor
+                // shows them (14 px, a 4 px dot 7 px from each), the pronouns as typed.
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    ui.label(RichText::new(&me.username).size(14.0).color(t.header_primary));
+                    let pronouns = edit.1.trim();
+                    if !pronouns.is_empty() {
+                        let (d, _) = ui.allocate_exact_size(vec2(6.0, 18.0), Sense::hover());
+                        ui.painter().circle_filled(d.center(), 2.0, t.text_normal);
+                        ui.label(RichText::new(pronouns).size(14.0).color(t.header_primary));
+                    }
+                });
             });
         });
         let original = (
@@ -1345,8 +1365,6 @@ impl RustCord {
                             if edit.1 != original.1 || edit.2 != original.2 {
                                 self.api("us:profile-patch", reqwest::Method::PATCH, "/users/@me/profile", Some(json!({ "pronouns": edit.1, "bio": edit.2 })));
                             }
-                            self.profiles.remove(&(me.id, None));
-                            self.profile_requested.remove(&(me.id, None));
                         }
                         if ui.add(egui::Label::new(RichText::new(crate::i18n::tr("Reset")).size(14.0).color(t.header_primary)).selectable(false).sense(Sense::click())).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                             edit = original.clone();
@@ -1362,6 +1380,12 @@ impl RustCord {
                         if !u.username.is_empty() {
                             self.store.me = Some(u);
                         }
+                    }
+                    // Fetched again once Discord has it, not when Save is pressed
+                    // (an earlier answer would hold the old pronouns and bio).
+                    if tag == "us:profile-patch" {
+                        self.profiles.remove(&(me.id, None));
+                        self.profile_requested.remove(&(me.id, None));
                     }
                     self.toast(crate::i18n::tr("Profile saved."), false);
                     ui.data_mut(|d| d.remove::<(String, String, String)>(id));
@@ -2844,9 +2868,9 @@ impl RustCord {
             let mut pick = None;
             ui.scope(|ui| {
                 ui.spacing_mut().button_padding = vec2(12.0, 10.0);
-                ComboBox::from_id_salt("settings_locale").width(ui.available_width()).selected_text(RichText::new(label).size(16.0)).show_ui(ui, |ui| {
+                crate::ui::select::Select::from_id_salt("settings_locale").width(ui.available_width()).selected_text(RichText::new(label).size(16.0)).show_ui(ui, |ui| {
                     for (k, l) in LOCALES {
-                        if ui.selectable_label(*k == current, *l).clicked() {
+                        if crate::ui::select::option(ui, *k == current, *l).clicked() {
                             pick = Some(k.to_string());
                         }
                     }
@@ -3251,24 +3275,15 @@ impl RustCord {
                     field_label(ui, t, if input { "Microphone" } else { "Speaker" });
                     let label = self.voice_ui.device_label(input);
                     let choices = self.voice_ui.device_choices(input);
-                    ui.scope(|ui| {
-                        let w = &mut ui.visuals_mut().widgets;
-                        for s in [&mut w.inactive, &mut w.hovered, &mut w.active, &mut w.open] {
-                            s.rounding = egui::Rounding::same(8.0);
+                    crate::ui::select::Select::from_id_salt(("voice_device", input)).width(col).selected_text(label).show_ui(ui, |ui| {
+                        for c in choices {
+                            if crate::ui::select::option(ui, c.selected, c.label).clicked() && !c.selected {
+                                picked = Some((input, c.id, c.name));
+                            }
                         }
-                        w.inactive.bg_stroke = Stroke::new(1.0_f32, t.border_subtle);
-                        ui.spacing_mut().button_padding = vec2(12.0, 9.0);
-                        ComboBox::from_id_salt(("voice_device", input)).width(col).truncate().selected_text(RichText::new(label).size(14.0).color(t.text_normal)).show_ui(ui, |ui| {
-                            ui.set_min_width(col);
-                            for c in choices {
-                                if ui.selectable_label(c.selected, c.label).clicked() && !c.selected {
-                                    picked = Some((input, c.id, c.name));
-                                }
-                            }
-                            if self.voice_ui.devices.is_none() {
-                                ui.label(RichText::new(crate::i18n::tr("Looking for devices…")).size(13.0).color(t.text_muted));
-                            }
-                        });
+                        if self.voice_ui.devices.is_none() {
+                            crate::ui::select::note(ui, "Looking for devices…");
+                        }
                     });
                     ui.add_space(18.0);
                     field_label(ui, t, if input { "Microphone Volume" } else { "Speaker Volume" });

@@ -2,8 +2,9 @@
 rem Builds dist\RustCordSetup-<version>.exe: RustCord's installer for Windows,
 rem and next to it RustCordSetup-<version>.exe.sha256, its checksum (for
 rem anyone downloading it to check they got exactly this file).
-rem It builds RustCord and the uninstaller first, because the installer
-rem carries both inside it, compressed (rustcord-pack does that).
+rem It builds RustCord, the uninstaller and the setup program, then
+rem rustcord-pack appends the first two to the setup program as a ZIP archive
+rem (a self-extracting ZIP's layout, which ZIP tools and scanners can open).
 setlocal
 cd /d "%~dp0"
 
@@ -20,9 +21,7 @@ if not defined RUSTCORD_REGISTRY_URL if exist registry-url.local set /p RUSTCORD
 if defined RUSTCORD_REGISTRY_URL (echo Registry: built in) else (echo Registry: none)
 
 cargo build --release %REMAP% -p rustcord || exit /b 1
-cargo build --release %REMAP% -p rustcord-setup --bin rustcord-uninstall --bin rustcord-pack || exit /b 1
-target\release\rustcord-pack.exe || exit /b 1
-cargo build --release %REMAP% -p rustcord-setup --bin rustcord-setup || exit /b 1
+cargo build --release %REMAP% -p rustcord-setup || exit /b 1
 
 rem The installer's name carries the version (the workspace's, in Cargo.toml).
 set "VER="
@@ -30,7 +29,7 @@ for /f "tokens=2 delims== " %%v in ('findstr /b /c:"version = " Cargo.toml') do 
 if not defined VER (echo Couldn't read the version from Cargo.toml & exit /b 1)
 
 if not exist dist mkdir dist
-copy /y target\release\rustcord-setup.exe "dist\RustCordSetup-%VER%.exe" >nul || exit /b 1
+target\release\rustcord-pack.exe target\release\rustcord-setup.exe "dist\RustCordSetup-%VER%.exe" || exit /b 1
 powershell -NoProfile -Command "$h = (Get-FileHash -Algorithm SHA256 'dist\RustCordSetup-%VER%.exe').Hash.ToLower(); Set-Content -Encoding ascii 'dist\RustCordSetup-%VER%.exe.sha256' ($h + '  RustCordSetup-%VER%.exe')" || exit /b 1
 echo.
 echo Built dist\RustCordSetup-%VER%.exe

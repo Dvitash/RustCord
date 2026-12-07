@@ -1370,7 +1370,9 @@ impl RustCord {
                     .map(|all| all.into_iter().filter(|b| b.owned && !b.hidden).collect::<Vec<_>>())
                     .filter(|rich| super::badges::icons_loaded(ui.ctx(), rich.iter().take(SHOWN), vec2(20.0, 20.0)))
             };
-            // RustCord's own badge (from its registry), after Discord's.
+            // RustCord's own badge (from its registry) comes after the six
+            // Discord badges that are shown (before "+N"), and takes none of
+            // their places.
             let rustcord = if user.bot || user.system { None } else { self.rustcord_member(user.id) };
             let tag = user.server_tag();
             // Your own full profile: a ▾ to choose which server's tag you wear.
@@ -1388,10 +1390,9 @@ impl RustCord {
                 Frame::none().fill(overlay(0.12)).stroke(Stroke::new(1.0_f32, chip_edge)).rounding(8.0).inner_margin(Margin { left: 4.0, right: 4.0, top: 2.0, bottom: 2.0 })
             };
             let badges_w = {
-                let n = badge_count.min(SHOWN) as f32;
+                let n = (badge_count.min(SHOWN) + usize::from(rustcord.is_some())) as f32;
                 let more = if badge_count > SHOWN { 22.0 } else { 0.0 };
-                let own = if rustcord.is_some() { 26.0 } else { 0.0 };
-                (n * 22.0 - 2.0).max(0.0) + more + own + if user.bot { 0.0 } else { 10.0 }
+                (n * 22.0 - 2.0).max(0.0) + more + if user.bot { 0.0 } else { 10.0 }
             };
             if user.bot && small {
                 ui.add_space(8.0);
@@ -1463,11 +1464,10 @@ impl RustCord {
                         }
                         let rustcord_badge = |ui: &mut Ui| {
                             if let Some(m) = &rustcord {
-                                if ui.cursor().left() > ui.max_rect().left() + 1.0 {
-                                    ui.add_space(4.0);
+                                let r = ui.add(egui::Image::new(super::badges::rustcord_icon()).fit_to_exact_size(vec2(20.0, 20.0)).sense(Sense::hover()));
+                                if r.hovered() {
+                                    super::badges::rustcord_tooltip_above(ui, r.rect, t, m);
                                 }
-                                let r = ui.add(egui::Image::new(super::badges::rustcord_icon()).fit_to_exact_size(vec2(20.0, 20.0)).rounding(5.0).sense(Sense::hover()));
-                                r.on_hover_ui(|ui| super::badges::rustcord_tooltip(ui, t, m));
                             }
                         };
                         // (Discord's chip starts 1 px left of what's in the row.)
@@ -1493,6 +1493,7 @@ impl RustCord {
                                             out.badges = Some((badges.clone(), 0));
                                         }
                                     }
+                                    rustcord_badge(ui);
                                     if rich.len() > SHOWN {
                                         let r = more_badges(ui, t, rich.len() - SHOWN);
                                         let r = r.on_hover_ui(|ui| {
@@ -1505,7 +1506,6 @@ impl RustCord {
                                             out.badges = Some((badges.clone(), 0));
                                         }
                                     }
-                                    rustcord_badge(ui);
                                     return;
                                 }
                                 for (i, b) in badges.iter().take(SHOWN).enumerate() {
@@ -1520,6 +1520,7 @@ impl RustCord {
                                         }
                                     }
                                 }
+                                rustcord_badge(ui);
                                 if badges.len() > SHOWN {
                                     // Discord: "+N" lists the rest, each with its icon; yours opens the badge window.
                                     let r = more_badges(ui, t, badges.len() - SHOWN);
@@ -1536,7 +1537,6 @@ impl RustCord {
                                         out.badges = Some((badges.clone(), SHOWN));
                                     }
                                 }
-                                rustcord_badge(ui);
                             });
                         });
                     }

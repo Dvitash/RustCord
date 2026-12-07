@@ -256,6 +256,14 @@ fn centred_lines(ui: &Ui, text: &str, font: FontId, color: Color32, height: f32,
     (ui.painter().layout_job(job), (height - own) / 2.0)
 }
 
+/// One centred line of a badge's tooltip (wrapping when it's long), its rows
+/// `height` apart.
+fn line(ui: &mut Ui, text: &str, font: FontId, color: Color32, height: f32) {
+    let (galley, down) = centred_lines(ui, text, font, color, height, 176.0);
+    let (r, _) = ui.allocate_exact_size(vec2(176.0, galley.rows.len().max(1) as f32 * height), Sense::hover());
+    ui.painter().galley(pos2(r.center().x, r.top() + down), galley, color);
+}
+
 /// Discord's text-subtle (#b5bac1 on dark themes).
 pub(super) fn subtle(t: &Theme) -> Color32 {
     if t.light {
@@ -286,11 +294,6 @@ pub fn tooltip(ui: &mut Ui, t: &Theme, b: &BadgeInfo) {
     let nitro = b.id == PREMIUM_TENURE;
     let tier = b.tier(b.current_tier.as_deref()).map(|tier| tier.name.clone()).filter(|name| !name.is_empty() && !nitro);
     let whole = b.title();
-    let line = |ui: &mut Ui, text: &str, font: FontId, color: Color32, height: f32| {
-        let (galley, down) = centred_lines(ui, text, font, color, height, 176.0);
-        let (r, _) = ui.allocate_exact_size(vec2(176.0, galley.rows.len().max(1) as f32 * height), Sense::hover());
-        ui.painter().galley(pos2(r.center().x, r.top() + down), galley, color);
-    };
     let (eyebrow, title) = match &tier {
         Some(tier) => (Some(b.name.as_str()), tier.as_str()),
         None if nitro => (None, whole.as_str()),
@@ -315,9 +318,14 @@ pub fn tooltip(ui: &mut Ui, t: &Theme, b: &BadgeInfo) {
 /// its 16 × 8 caret pointing down at it (surface-high, 1 px border-subtle,
 /// 8 px corners, 0 12 24 rgba(0,0,0,.24) shadow).
 pub fn tooltip_above(ui: &Ui, anchor: Rect, t: &Theme, b: &BadgeInfo) {
+    hover_card(ui, anchor, t, b.id, |ui| tooltip(ui, t, b));
+}
+
+/// The card [`tooltip_above`] draws, around any contents.
+fn hover_card(ui: &Ui, anchor: Rect, t: &Theme, id: u32, add_contents: impl FnOnce(&mut Ui)) {
     // (Its caret's tip stops 3 px above the badge.)
     let tip_bottom = anchor.top() - 11.0;
-    let area = egui::Area::new(egui::Id::new(("badge_tooltip", b.id)))
+    let area = egui::Area::new(egui::Id::new(("badge_tooltip", id)))
         .order(Order::Tooltip)
         .pivot(Align2::CENTER_BOTTOM)
         .fixed_pos(pos2(anchor.center().x, tip_bottom))
@@ -329,7 +337,7 @@ pub fn tooltip_above(ui: &Ui, anchor: Rect, t: &Theme, b: &BadgeInfo) {
                 .rounding(8.0)
                 .shadow(egui::epaint::Shadow { offset: vec2(0.0, 12.0), blur: 24.0, spread: 0.0, color: Color32::from_black_alpha(61) })
                 .inner_margin(Margin { left: 12.0, right: 12.0, top: 16.0, bottom: 16.0 })
-                .show(ui, |ui| tooltip(ui, t, b));
+                .show(ui, add_contents);
         });
     // Its border is inside the 200 px (a frame's own straddles the edge),
     // and the caret is drawn over the bottom of it.
@@ -354,45 +362,76 @@ pub fn tooltip_row(ui: &mut Ui, t: &Theme, b: &BadgeInfo) {
     });
 }
 
-/// RustCord's own badge: the app's "R".
+/// RustCord's own badge, which isn't one of Discord's (theirs are small numbers).
+const RUSTCORD_BADGE: u32 = u32::MAX;
+const RUSTCORD_ICON_URI: &str = "bytes://rustcord-badge.png";
+const RUSTCORD_ICON: &[u8] = include_bytes!("../../assets/icon-256.png");
+
+/// RustCord's own badge: the app's icon.
 pub fn rustcord_icon() -> egui::ImageSource<'static> {
-    egui::ImageSource::Bytes { uri: "bytes://rustcord-badge.png".into(), bytes: egui::load::Bytes::Static(include_bytes!("../../assets/icon-256.png")) }
+    egui::ImageSource::Bytes { uri: RUSTCORD_ICON_URI.into(), bytes: egui::load::Bytes::Static(RUSTCORD_ICON) }
 }
 
-/// "3 days", "2 months", "1 year 4 months": how long ago `joined` was.
-pub fn tenure(joined: u64, now: u64) -> String {
-    let days = now.saturating_sub(joined) / 86_400;
-    let plural = |n: u64, one: &str, many: &str| crate::i18n::trf(if n == 1 { one } else { many }, &[("n", &n)]);
-    match days {
-        0 => crate::i18n::tr("today").to_string(),
-        1..=29 => plural(days, "{n} day", "{n} days"),
-        30..=364 => plural(days / 30, "{n} month", "{n} months"),
-        _ => {
-            let (years, months) = (days / 365, days % 365 / 30);
-            let years_text = plural(years, "{n} year", "{n} years");
-            if months == 0 { years_text } else { format!("{} {}", years_text, plural(months, "{n} month", "{n} months")) }
-        }
+/// What a RustCord badge tier asks of someone's join date.
+enum Since {
+    /// Joined before this day (UTC): an early tier, kept for good.
+    Before(i32, u32, u32),
+    /// On RustCord for at least this many days.
+    Days(u64),
+}
+
+/// The RustCord badge's tiers; the first that fits is the one shown.
+const RUSTCORD_TIERS: [(&str, Since); 7] = [
+    // The private builds, before the first public release (0.4.36).
+    ("Pioneer", Since::Before(2026, 12, 2)),
+    // The first public week, from 0.4.36.
+    ("True Supporter", Since::Before(2026, 12, 9)),
+    // The first three months after the public release.
+    ("Early Adopter", Since::Before(2027, 3, 2)),
+    ("Legend", Since::Days(365)),
+    ("Veteran", Since::Days(182)),
+    ("Regular", Since::Days(30)),
+    ("Newcomer", Since::Days(0)),
+];
+
+/// The tier of someone who joined at `joined`, at `now` (Unix seconds).
+pub fn rustcord_tier(joined: u64, now: u64) -> &'static str {
+    let fits = |since: &Since| match *since {
+        Since::Before(y, m, d) => chrono::NaiveDate::from_ymd_opt(y, m, d).and_then(|day| day.and_hms_opt(0, 0, 0)).is_some_and(|day| (joined as i64) < day.and_utc().timestamp()),
+        Since::Days(days) => now.saturating_sub(joined) >= days * 86_400,
+    };
+    RUSTCORD_TIERS.iter().find(|(_, since)| fits(since)).map_or("Newcomer", |(name, _)| name)
+}
+
+/// The RustCord badge as a Discord badge, for Discord's hover card:
+/// "RustCord", its tier, "User since 02/12/2026".
+fn rustcord_badge(m: &crate::registry::Membership, now: u64) -> BadgeInfo {
+    let tier = rustcord_tier(m.joined, now).to_string();
+    let since = chrono::DateTime::from_timestamp(m.joined as i64, 0).map(|d| d.with_timezone(&chrono::Local).format("%d/%m/%Y").to_string()).unwrap_or_default();
+    BadgeInfo {
+        id: RUSTCORD_BADGE,
+        name: "RustCord".into(),
+        info_label: crate::i18n::trf("User since {since}", &[("since", &since)]),
+        big_icon: Some(RUSTCORD_ICON_URI.into()),
+        owned: true,
+        current_tier: Some(tier.clone()),
+        tiers: vec![BadgeTier { key: tier.clone(), name: crate::i18n::tr(&tier).to_string(), owned: true, ..Default::default() }],
+        ..Default::default()
     }
 }
 
-/// The RustCord badge's tooltip: "RustCord", "User since 13/07/26 (4 months)",
-/// and whether they're on it right now.
-pub fn rustcord_tooltip(ui: &mut Ui, t: &Theme, m: &crate::registry::Membership) {
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 10.0;
-        ui.add(egui::Image::new(rustcord_icon()).fit_to_exact_size(vec2(32.0, 32.0)));
-        ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = 2.0;
-            ui.label(crate::style::bold("RustCord").size(14.0).color(t.header_primary));
-            let now = chrono::Utc::now().timestamp().max(0) as u64;
-            let since = chrono::DateTime::from_timestamp(m.joined as i64, 0).map(|d| d.with_timezone(&chrono::Local).format("%d/%m/%y").to_string()).unwrap_or_default();
-            let held = tenure(m.joined, now);
-            let line = if held == crate::i18n::tr("today") { crate::i18n::trf("User since {since} (joined today)", &[("since", &since)]) } else { crate::i18n::trf("User since {since} ({held})", &[("since", &since), ("held", &held)]) };
-            ui.label(RichText::new(line).size(12.5).color(t.text_normal));
-            if m.online {
-                ui.label(RichText::new(crate::i18n::tr("Using RustCord right now")).size(12.5).color(Color32::from_rgb(0x43, 0xa2, 0x5a)));
-            }
-        });
+/// The RustCord badge's hover card: Discord's ([`tooltip_above`]), and a
+/// green "Using RustCord right now" while they are.
+pub fn rustcord_tooltip_above(ui: &Ui, anchor: Rect, t: &Theme, m: &crate::registry::Membership) {
+    // (The card reads its art by address.)
+    ui.ctx().include_bytes(RUSTCORD_ICON_URI, RUSTCORD_ICON);
+    let b = rustcord_badge(m, chrono::Utc::now().timestamp().max(0) as u64);
+    hover_card(ui, anchor, t, RUSTCORD_BADGE, |ui| {
+        tooltip(ui, t, &b);
+        if m.online {
+            ui.add_space(4.0);
+            line(ui, crate::i18n::tr("Using RustCord right now"), crate::style::medium(14.0), Color32::from_rgb(0x43, 0xa2, 0x5a), 18.0);
+        }
     });
 }
 
@@ -1010,5 +1049,28 @@ impl RustCord {
         if close {
             self.badge_window = None;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::rustcord_tier;
+
+    fn noon(y: i32, m: u32, d: u32) -> u64 {
+        chrono::NaiveDate::from_ymd_opt(y, m, d).unwrap().and_hms_opt(12, 0, 0).unwrap().and_utc().timestamp() as u64
+    }
+
+    #[test]
+    fn early_tiers_stay_and_later_ones_grow() {
+        let years_later = noon(2030, 1, 1);
+        assert_eq!(rustcord_tier(noon(2026, 11, 20), years_later), "Pioneer");
+        assert_eq!(rustcord_tier(noon(2026, 12, 2), years_later), "True Supporter");
+        assert_eq!(rustcord_tier(noon(2026, 12, 8), noon(2026, 12, 8)), "True Supporter");
+        assert_eq!(rustcord_tier(noon(2026, 12, 9), noon(2026, 12, 9)), "Early Adopter");
+        let joined = noon(2027, 6, 1);
+        assert_eq!(rustcord_tier(joined, joined), "Newcomer");
+        assert_eq!(rustcord_tier(joined, joined + 30 * 86_400), "Regular");
+        assert_eq!(rustcord_tier(joined, joined + 182 * 86_400), "Veteran");
+        assert_eq!(rustcord_tier(joined, joined + 365 * 86_400), "Legend");
     }
 }

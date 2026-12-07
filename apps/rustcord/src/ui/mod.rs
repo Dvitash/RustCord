@@ -19,6 +19,7 @@ mod login;
 mod members;
 mod mentions;
 pub mod search;
+pub mod select;
 pub mod motion;
 mod popups;
 pub mod process_viewer;
@@ -398,6 +399,7 @@ impl RustCord {
         self.soundboard_ui(ctx);
         self.pins_popout(ctx);
         self.stranger_confirm_ui(ctx);
+        self.message_too_long_ui(ctx);
         self.update_confirm_ui(ctx);
         self.friend_nickname_ui(ctx);
         self.group_invite_ui(ctx);
