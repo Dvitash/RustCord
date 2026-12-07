@@ -62,7 +62,7 @@ const BRAND_ACTIVE: Color32 = Color32::from_rgb(58, 72, 163);
 const POSITIVE: Color32 = Color32::from_rgb(61, 158, 96);
 const POSITIVE_TEXT: Color32 = Color32::from_rgb(94, 180, 121);
 /// --text-feedback-warning / --status-warning / --icon-feedback-critical.
-const WARNING_TEXT: Color32 = Color32::from_rgb(234, 152, 0);
+pub(crate) const WARNING_TEXT: Color32 = Color32::from_rgb(234, 152, 0);
 const WARNING: Color32 = Color32::from_rgb(253, 184, 51);
 const CRITICAL: Color32 = Color32::from_rgb(248, 126, 122);
 

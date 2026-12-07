@@ -1039,6 +1039,7 @@ impl RustCord {
     pub fn share_picker_ui(&mut self, ctx: &egui::Context) {
         let t = self.theme.clone();
         let (premium, tier) = (self.premium_type(), self.voice_guild_tier());
+        let any_quality = self.prefs.experiments.go_live_any_quality;
         let mut locked = None;
         let Some(pk) = self.share_picker.as_mut() else { return };
         while let Ok(msg) = pk.rx.try_recv() {
@@ -1161,6 +1162,8 @@ impl RustCord {
                     // Quality and audio.
                     // Choices Discord doesn't allow you here stay listed, as in
                     // Discord, but dimmed: picking one says what unlocks it.
+                    // Settings → Experimental → All Go Live Qualities lets you
+                    // pick them anyway, with a warning under the choices.
                     let chip = |ui: &mut Ui, label: &str, on: bool, allowed: bool| -> bool {
                         let g = ui.painter().layout_no_wrap(label.into(), FontId::new(13.0, egui::FontFamily::Name(crate::style::BOLD.into())), Color32::PLACEHOLDER);
                         let (r, resp) = ui.allocate_exact_size(g.size() + vec2(22.0, 12.0), Sense::click());
@@ -1174,7 +1177,7 @@ impl RustCord {
                         ui.label(RichText::new(crate::i18n::tr("RESOLUTION")).size(11.5).strong().color(t.header_secondary));
                         ui.add_space(6.0);
                         for (h, label) in [(720u32, "720p"), (1080, "1080p"), (1440, "1440p"), (0, "Source")] {
-                            let allowed = stream_quality_allowed(premium, tier, h, pk.quality.fps);
+                            let allowed = any_quality || stream_quality_allowed(premium, tier, h, pk.quality.fps);
                             if chip(ui, crate::i18n::tr(label), pk.quality.max_height == h, allowed) {
                                 if allowed {
                                     pk.quality.max_height = h;
@@ -1187,7 +1190,7 @@ impl RustCord {
                         ui.label(RichText::new(crate::i18n::tr("FRAME RATE")).size(11.5).strong().color(t.header_secondary));
                         ui.add_space(6.0);
                         for fps in [15u32, 30, 60] {
-                            let allowed = stream_quality_allowed(premium, tier, pk.quality.max_height, fps);
+                            let allowed = any_quality || stream_quality_allowed(premium, tier, pk.quality.max_height, fps);
                             if chip(ui, &format!("{fps} FPS"), pk.quality.fps == fps, allowed) {
                                 if allowed {
                                     pk.quality.fps = fps;
@@ -1197,6 +1200,16 @@ impl RustCord {
                             }
                         }
                     });
+                    if any_quality {
+                        // A line kept for the warning, so the window doesn't jump as it comes and goes.
+                        let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::hover());
+                        if !stream_quality_allowed(premium, tier, pk.quality.max_height, pk.quality.fps) {
+                            let warning = crate::i18n::tr("Without Nitro or server boosts, Discord holds this quality to a low bitrate: viewers may get a lower frame rate or resolution.");
+                            let mut job = egui::text::LayoutJob::simple(warning.into(), FontId::proportional(13.0), t.tint_text(crate::ui::boosts::WARNING_TEXT), line.width());
+                            job.wrap.max_rows = 2;
+                            ui.painter().galley(line.left_top() + vec2(0.0, 10.0), ui.painter().layout_job(job), Color32::PLACEHOLDER);
+                        }
+                    }
                     ui.add_space(12.0);
                     ui.horizontal(|ui| {
                         crate::ui::toggle_switch(ui, &mut pk.audio, &t);
@@ -1227,7 +1240,8 @@ impl RustCord {
                 });
         });
         if let Some(needs) = locked {
-            self.toast(needs, false);
+            let anyway = crate::i18n::tr("Settings → Experimental → All Go Live Qualities lets you pick it anyway.");
+            self.toast(format!("{} {anyway}", crate::i18n::tr(needs)), false);
         }
         if let Some((s, q, a)) = go {
             self.share_picker = None;

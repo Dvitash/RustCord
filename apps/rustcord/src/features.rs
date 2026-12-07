@@ -546,11 +546,13 @@ pub struct Experiments {
     pub emoji_sync: bool,
     /// Cameras on macOS (AVFoundation), not yet tried on a real Mac.
     pub macos_cameras: bool,
+    /// Go Live qualities above what Discord allows your account and server.
+    pub go_live_any_quality: bool,
 }
 
 impl Default for Experiments {
     fn default() -> Self {
-        Self { spam_warnings: true, request_log: false, spotify_player: false, emoji_sync: false, macos_cameras: false }
+        Self { spam_warnings: true, request_log: false, spotify_player: false, emoji_sync: false, macos_cameras: false, go_live_any_quality: false }
     }
 }
 
@@ -1732,6 +1734,14 @@ mod tests {
         let back = super::load_prefs(Some(&dir));
         let _ = std::fs::remove_dir_all(&dir);
         assert!(back.self_mute && back.self_deaf);
+    }
+
+    #[test]
+    fn go_live_qualities_stay_discords_until_switched_on() {
+        // Settings saved before the switch existed keep the other experiments and leave it off.
+        let old: super::LocalPrefs = serde_json::from_str(r#"{"experiments":{"spam_warnings":false,"request_log":true}}"#).unwrap();
+        assert!(!old.experiments.go_live_any_quality && !old.experiments.spam_warnings && old.experiments.request_log);
+        assert!(!super::LocalPrefs::default().experiments.go_live_any_quality);
     }
 
     #[test]
