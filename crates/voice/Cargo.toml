@@ -8,6 +8,7 @@ name = "voice"
 version = "0.1.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
+rust-version.workspace = true
 description = "Discord voice and Go Live (gateway v8, UDP/RTP, RTCP, DAVE E2EE, Opus, H.264) for RustCord, adapted from Serein"
 publish = false
 
