@@ -79,7 +79,7 @@ pub fn set_debug(on: bool) {
 /// hook and the Windows crash handler.
 pub fn init() {
     STARTED.get_or_init(std::time::Instant::now);
-    let dir = directories::ProjectDirs::from("dev", "RustCord", "RustCord").map(|d| d.config_dir().to_path_buf());
+    let dir = crate::paths::config_dir();
     // A side-by-side test instance (`RUSTCORD_KEEP_OTHERS`) keeps its own file, so it never
     // wipes or blocks the log of the RustCord being used. If the usual file cannot be
     // replaced (left behind by another account or a sandbox), a second name is used.

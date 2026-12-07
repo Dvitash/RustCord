@@ -789,9 +789,7 @@ const EMBEDDED_GG_SANS_STYLES: Option<(&[u8], &[u8], &[u8])> = None;
 /// weight for names and headers), then Bold, then Medium.
 fn find_gg_sans() -> (Option<std::path::PathBuf>, Option<std::path::PathBuf>) {
     let mut dirs: Vec<std::path::PathBuf> = Vec::new();
-    if let Some(d) = directories::ProjectDirs::from("dev", "RustCord", "RustCord") {
-        dirs.push(d.config_dir().join("fonts"));
-    }
+    dirs.extend(crate::paths::config_dir().map(|d| d.join("fonts")));
     if let Some(local) = std::env::var_os("LOCALAPPDATA") {
         dirs.push(std::path::PathBuf::from(local).join("Microsoft\\Windows\\Fonts"));
     }

@@ -296,7 +296,7 @@ pub struct VoiceUi {
 
 impl VoiceUi {
     fn path() -> Option<std::path::PathBuf> {
-        directories::ProjectDirs::from("dev", "RustCord", "RustCord").map(|d| d.config_dir().join("voice.json"))
+        crate::paths::config_dir().map(|d| d.join("voice.json"))
     }
 
     /// Saved preferences, applied to the voice engine at once.

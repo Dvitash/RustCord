@@ -673,7 +673,7 @@ fn settings_from_ready(ready: &serde_json::Value, sent: &serde_json::Value, gate
 
 /// Where the last looked-up web client build number is kept between runs.
 fn client_build_file() -> Option<std::path::PathBuf> {
-    crate::accounts::config_dir().map(|d| d.join("client-build.json"))
+    crate::paths::config_dir().map(|d| d.join("client-build.json"))
 }
 
 /// Look the web client's build number up again after this long.
@@ -830,7 +830,7 @@ async fn run(mut rx: UnboundedReceiver<Command>, base: Emitter) {
                 if let Ok(paths) = crate::diagnostics::dev_var("RUSTCORD_DUMP_API") {
                     let http = http.clone();
                     tokio::spawn(async move {
-                        let dir = directories::ProjectDirs::from("dev", "RustCord", "RustCord").map(|d| d.config_dir().join("api-dump"));
+                        let dir = crate::paths::config_dir().map(|d| d.join("api-dump"));
                         let Some(dir) = dir else { return };
                         let _ = std::fs::create_dir_all(&dir);
                         for (i, path) in paths.split('|').filter(|p| !p.is_empty()).enumerate() {
