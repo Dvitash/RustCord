@@ -544,11 +544,13 @@ pub struct Experiments {
     /// Send your emoji use to Discord (Frequently Used, as in Discord's apps).
     #[serde(default)]
     pub emoji_sync: bool,
+    /// Cameras on macOS (AVFoundation), not yet tried on a real Mac.
+    pub macos_cameras: bool,
 }
 
 impl Default for Experiments {
     fn default() -> Self {
-        Self { spam_warnings: true, request_log: false, spotify_player: false, emoji_sync: false }
+        Self { spam_warnings: true, request_log: false, spotify_player: false, emoji_sync: false, macos_cameras: false }
     }
 }
 
@@ -776,6 +778,7 @@ pub fn apply_prefs(prefs: &LocalPrefs) {
     crate::ui::ROLE_COLORS.store(prefs.role_colors, Relaxed);
     crate::ui::NAME_STYLES.store(prefs.name_styles, Relaxed);
     discord::reqlog::set_enabled(prefs.experiments.request_log);
+    voice::set_macos_cameras(prefs.experiments.macos_cameras);
     crate::ui::COMPACT.store(prefs.compact_chat, Relaxed);
     crate::ui::DENSITY.store(prefs.ui_density.min(2), Relaxed);
     crate::ui::COMPACT_AVATARS.store(prefs.compact_avatars, Relaxed);
