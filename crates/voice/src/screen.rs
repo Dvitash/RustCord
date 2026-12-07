@@ -1243,6 +1243,31 @@ mod tests {
         assert!(!encoder.encode(&frame, true).unwrap().0.is_empty() || encoder.hardware.is_some());
     }
 
+    /// OpenH264 from a BGRA picture (the fallback on Windows, the only encoder on macOS):
+    /// scaled into the stream's size, a keyframe on request, decodable by viewers.
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    #[test]
+    fn software_encoder_scales_bgra_into_the_stream_size() {
+        let settings =
+            Settings::new(SourceId::Camera(1), (1920, 1080), quality(720, 30), false).unwrap();
+        let mut software = encoder(settings, settings.bit_rate()).unwrap();
+        let frame = RawFrame {
+            width: 1920,
+            height: 1080,
+            stride: 1920 * 4,
+            data: (0..1920 * 1080 * 4).map(|index| (index % 251) as u8).collect(),
+        };
+        let size = (settings.width as usize, settings.height as usize);
+        let (encoded, keyframe) =
+            encode_bgra(&mut software, &mut Vec::new(), &frame, size, true).unwrap();
+        assert!(keyframe && !encoded.is_empty());
+        let normalized = crate::video_sps::normalize(&encoded).unwrap();
+        let mut decoder = openh264::decoder::Decoder::new().unwrap();
+        let picture = decoder.decode(&normalized).unwrap().unwrap();
+        use openh264::formats::YUVSource;
+        assert_eq!(picture.dimensions(), (1280, 720));
+    }
+
     /// Synthetic 1440p screen content: a scrolling page of glyph-like 1-px detail, a
     /// playing "video" tile and a moving window, so both intra and inter coding work hard.
     #[cfg(target_os = "windows")]
