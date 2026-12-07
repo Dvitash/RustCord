@@ -1249,8 +1249,16 @@ impl RustCord {
     /// Set your status ("online" | "idle" | "dnd" | "invisible") and custom status.
     pub fn set_status(&mut self, status: &str, custom: Option<discord::settings_proto::CustomStatus>) {
         self.store.my_status = status.to_string();
+        self.store.chosen_status = status.to_string();
         self.store.my_custom = custom.clone();
-        self.backend.send(Command::SetStatus { status: status.to_string(), custom });
+        let emoji = self.status_emoji(custom.as_ref());
+        self.backend.send(Command::SetStatus { status: status.to_string(), custom, emoji });
+    }
+
+    /// A custom status's emoji as your presence carries it (looked up in your servers).
+    pub fn status_emoji(&self, custom: Option<&discord::settings_proto::CustomStatus>) -> serde_json::Value {
+        let Some(cs) = custom else { return serde_json::Value::Null };
+        crate::presence::status_emoji(cs, |id| self.store.guilds.values().flat_map(|g| &g.guild.emojis).find(|e| e.id == Some(id)).cloned())
     }
 
     /// Resting the pointer on a channel / DM for a moment starts loading its

@@ -2994,7 +2994,8 @@ impl RustCord {
             });
         // Clicking off the dialog closes it, unless a new status is typed in.
         cancel |= unchanged && super::pressed_outside(ctx, area.response.rect);
-        let st = if self.store.my_status.is_empty() { "online".to_string() } else { self.store.my_status.clone() };
+        // (The status picked, not "idle" for being away.)
+        let st = if self.store.chosen_status.is_empty() { "online".to_string() } else { self.store.chosen_status.clone() };
         if save {
             let now = self.store.my_custom.clone();
             let text = text.trim().to_string();
@@ -3004,6 +3005,7 @@ impl RustCord {
                 emoji_name: now.as_ref().and_then(|c| c.emoji_name.clone()),
                 emoji_id: now.as_ref().and_then(|c| c.emoji_id),
                 expires_at_ms: None,
+                label: None,
             });
             self.set_status(&st, cs);
         } else if clear {

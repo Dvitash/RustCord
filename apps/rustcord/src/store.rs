@@ -247,9 +247,13 @@ pub struct Store {
     pub folders: Vec<Folder>,
     /// Pinned DMs and the Favourites server (account settings).
     pub favorites: discord::settings_proto::Favorites,
-    /// Your own status and custom status.
+    /// Your own status as others see it (it turns "idle" while you're away)
+    /// and custom status.
     pub my_status: String,
     pub my_custom: Option<CustomStatus>,
+    /// The status picked in your settings ("" until they arrive): what a
+    /// change of custom status keeps.
+    pub chosen_status: String,
     /// Your own activities (see `own_activities`): Discord sends no presence
     /// updates about yourself, only your sessions.
     pub my_activities: Vec<Activity>,
