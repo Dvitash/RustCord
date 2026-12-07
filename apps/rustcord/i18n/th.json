@@ -2236,6 +2236,7 @@
   "Scope: {other}": "ขอบเขต: {other}",
   "Screen Share": "แชร์หน้าจอ",
   "Screen sharing isn't available: {e}": "ไม่สามารถแชร์หน้าจอได้: {e}",
+  "Screens": "หน้าจอ",
   "Scroll to standard emoji": "เลื่อนไปที่อีโมจิมาตรฐาน",
   "Search": "ค้นหา",
   "Search Bans by User Id or Username": "ค้นหาผู้ถูกแบนโดย ID ผู้ใช้หรือชื่อผู้ใช้",

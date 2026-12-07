@@ -1066,18 +1066,19 @@ impl RustCord {
             ui.painter().rect_filled(r, 0.0, Color32::from_black_alpha(160));
             close |= resp.clicked() && ctx.cumulative_pass_nr() > pk.opened + 1;
         });
+        let bold = |size: f32| FontId::new(size, egui::FontFamily::Name(crate::style::BOLD.into()));
         egui::Area::new(egui::Id::new("share_picker")).order(Order::Foreground).anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(ctx, |ui| {
             ui.ctx().move_to_top(ui.layer_id());
             Frame::none()
                 .fill(t.bg_floating)
                 .rounding(12.0)
-                .stroke(Stroke::new(1.0_f32, t.border_subtle))
+                .stroke(Stroke::new(1.0_f32, crate::ui::modal_border(&t)))
                 .shadow(egui::epaint::Shadow { offset: vec2(0.0, 10.0), blur: 30.0, spread: 0.0, color: Color32::from_black_alpha(150) })
                 .inner_margin(Margin::same(20.0))
                 .show(ui, |ui| {
                     ui.set_width(620.0);
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(crate::i18n::tr("Screen Share")).font(FontId::new(20.0, egui::FontFamily::Name(crate::style::BOLD.into()))).color(t.header_primary));
+                        ui.label(RichText::new(crate::i18n::tr("Screen Share")).font(bold(20.0)).color(t.header_primary));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             let (x, r) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::click());
                             let r = r.on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -1094,7 +1095,7 @@ impl RustCord {
                         ui.spacing_mut().item_spacing.x = 8.0;
                         for (windows, label) in [(false, "Screens"), (true, "Applications")] {
                             let on = pk.windows_tab == windows;
-                            let g = ui.painter().layout_no_wrap(label.into(), FontId::new(14.0, egui::FontFamily::Name(crate::style::BOLD.into())), Color32::PLACEHOLDER);
+                            let g = ui.painter().layout_no_wrap(crate::i18n::tr(label).into(), bold(14.0), Color32::PLACEHOLDER);
                             let (r, resp) = ui.allocate_exact_size(g.size() + vec2(24.0, 12.0), Sense::click());
                             if on || resp.hovered() {
                                 ui.painter().rect_filled(r, 8.0, overlay(if on { 0.16 } else { 0.08 }));
@@ -1105,8 +1106,8 @@ impl RustCord {
                             }
                         }
                     });
-                    ui.add_space(10.0);
-                    // Sources.
+                    ui.add_space(12.0);
+                    // Sources: three 16:9 tiles to a row, filling the window's width.
                     egui::ScrollArea::vertical().max_height(300.0).auto_shrink([false, true]).show(ui, |ui| match &pk.sources {
                         None => {
                             ui.add_space(40.0);
@@ -1124,12 +1125,15 @@ impl RustCord {
                                 ui.add_space(20.0);
                                 ui.label(RichText::new(crate::i18n::tr("Nothing to share here.")).size(14.0).color(t.text_muted));
                             }
+                            const GAP: f32 = 12.0;
+                            let tile = ((ui.available_width() - 2.0 * GAP) / 3.0).floor();
+                            let thumb_height = (tile * 9.0 / 16.0).round();
                             ui.horizontal_wrapped(|ui| {
-                                ui.spacing_mut().item_spacing = vec2(12.0, 12.0);
+                                ui.spacing_mut().item_spacing = vec2(GAP, GAP);
                                 for s in shown {
-                                    let (cell, resp) = ui.allocate_exact_size(vec2(190.0, 136.0), Sense::click());
+                                    let (cell, resp) = ui.allocate_exact_size(vec2(tile, thumb_height + 28.0), Sense::click());
                                     let selected = pk.selected.as_deref() == Some(s.id.as_str());
-                                    let thumb = Rect::from_min_size(cell.min, vec2(190.0, 107.0));
+                                    let thumb = Rect::from_min_size(cell.min, vec2(tile, thumb_height));
                                     ui.painter().rect_filled(thumb, 8.0, Color32::BLACK);
                                     match pk.thumbs.get(&s.id) {
                                         Some(tex) => {
@@ -1154,15 +1158,15 @@ impl RustCord {
                             });
                         }
                     });
-                    ui.add_space(14.0);
+                    ui.add_space(16.0);
                     ui.painter().hline(ui.max_rect().x_range(), ui.cursor().top(), Stroke::new(1.0_f32, t.border_subtle));
-                    ui.add_space(14.0);
-                    // Quality and audio.
+                    ui.add_space(16.0);
+                    // Quality: Resolution and Frame Rate side by side, each under its heading.
                     // Choices Discord doesn't allow you here stay listed, as in
                     // Discord, but greyed out: they can't be picked, and hovering
                     // one says what unlocks it (`needs`).
                     let chip = |ui: &mut Ui, label: &str, on: bool, needs: Option<&str>| -> bool {
-                        let g = ui.painter().layout_no_wrap(label.into(), FontId::new(13.0, egui::FontFamily::Name(crate::style::BOLD.into())), Color32::PLACEHOLDER);
+                        let g = ui.painter().layout_no_wrap(label.into(), bold(13.0), Color32::PLACEHOLDER);
                         let sense = if needs.is_some() { Sense::hover() } else { Sense::click() };
                         let (r, resp) = ui.allocate_exact_size(g.size() + vec2(22.0, 12.0), sense);
                         let fade = if needs.is_some() { 0.4 } else { 1.0 };
@@ -1178,47 +1182,53 @@ impl RustCord {
                         }
                     };
                     let needs = |height: u32, fps: u32| (!stream_quality_allowed(premium, tier, height, fps)).then(|| stream_quality_needs(height));
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 8.0;
-                        ui.label(RichText::new(crate::i18n::tr("RESOLUTION")).size(11.5).strong().color(t.header_secondary));
-                        ui.add_space(6.0);
-                        for (h, label) in [(720u32, "720p"), (1080, "1080p"), (1440, "1440p"), (0, "Source")] {
-                            if chip(ui, crate::i18n::tr(label), pk.quality.max_height == h, needs(h, pk.quality.fps)) {
-                                pk.quality.max_height = h;
-                            }
-                        }
-                        ui.add_space(18.0);
-                        ui.label(RichText::new(crate::i18n::tr("FRAME RATE")).size(11.5).strong().color(t.header_secondary));
-                        ui.add_space(6.0);
-                        for fps in [15u32, 30, 60] {
-                            if chip(ui, &format!("{fps} FPS"), pk.quality.fps == fps, needs(pk.quality.max_height, fps)) {
-                                pk.quality.fps = fps;
-                            }
-                        }
+                    let heading = |ui: &mut Ui, text: &str| {
+                        ui.label(RichText::new(crate::i18n::tr(text)).font(bold(12.0)).color(t.header_secondary));
+                        ui.add_space(8.0);
+                    };
+                    let column = (ui.available_width() - 24.0) / 2.0;
+                    ui.horizontal_top(|ui| {
+                        ui.spacing_mut().item_spacing.x = 24.0;
+                        ui.allocate_ui_with_layout(vec2(column, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+                            ui.set_width(column);
+                            heading(ui, "RESOLUTION");
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 8.0;
+                                for (h, label) in [(720u32, "720p"), (1080, "1080p"), (1440, "1440p"), (0, "Source")] {
+                                    if chip(ui, crate::i18n::tr(label), pk.quality.max_height == h, needs(h, pk.quality.fps)) {
+                                        pk.quality.max_height = h;
+                                    }
+                                }
+                            });
+                        });
+                        ui.allocate_ui_with_layout(vec2(column, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+                            ui.set_width(column);
+                            heading(ui, "FRAME RATE");
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 8.0;
+                                for fps in [15u32, 30, 60] {
+                                    if chip(ui, &format!("{fps} FPS"), pk.quality.fps == fps, needs(pk.quality.max_height, fps)) {
+                                        pk.quality.fps = fps;
+                                    }
+                                }
+                            });
+                        });
                     });
-                    ui.add_space(12.0);
-                    ui.horizontal(|ui| {
+                    ui.add_space(24.0);
+                    // Share audio on the left, Cancel and Go Live on the right, on one line.
+                    ui.allocate_ui_with_layout(vec2(ui.available_width(), 38.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
                         crate::ui::toggle_switch(ui, &mut pk.audio, &t);
                         ui.label(RichText::new(crate::i18n::tr("Share audio")).size(14.0).color(t.text_normal));
-                    });
-                    ui.add_space(16.0);
-                    ui.horizontal(|ui| {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.spacing_mut().item_spacing.x = 8.0;
                             let chosen = pk.selected.as_ref().and_then(|id| pk.sources.as_ref()?.as_ref().ok()?.iter().find(|s| &s.id == id).cloned());
-                            let enabled = chosen.is_some();
-                            let b = ui.add_enabled(
-                                enabled,
-                                egui::Button::new(RichText::new("Go Live").font(FontId::new(14.0, egui::FontFamily::Name(crate::style::BOLD.into()))).color(Color32::WHITE))
-                                    .fill(t.accent)
-                                    .rounding(8.0)
-                                    .min_size(vec2(110.0, 38.0)),
-                            );
-                            if b.clicked() {
-                                if let Some(s) = chosen {
-                                    go = Some((s, pk.quality, pk.audio));
-                                }
+                            let button = egui::Button::new(RichText::new("Go Live").font(bold(14.0)).color(Color32::WHITE)).fill(t.accent).rounding(8.0).min_size(vec2(96.0, 38.0));
+                            let b = ui.add_enabled(chosen.is_some(), button);
+                            if chosen.is_some() && b.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                                go = chosen.map(|s| (s, pk.quality, pk.audio));
                             }
-                            if ui.add(egui::Button::new(RichText::new(crate::i18n::tr("Cancel")).size(14.0).color(t.header_primary)).frame(false)).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                            let cancel = egui::Button::new(RichText::new(crate::i18n::tr("Cancel")).font(bold(14.0)).color(t.header_primary)).fill(overlay(0.12)).rounding(8.0).min_size(vec2(96.0, 38.0));
+                            if ui.add(cancel).on_hover_cursor(CursorIcon::PointingHand).clicked() {
                                 close = true;
                             }
                         });
