@@ -55,7 +55,7 @@ const NEWER_TYPES: [&CStr; 3] = [
 ];
 
 /// A connected camera. `id` is derived from AVFoundation's unique ID, which stays the same
-/// across restarts and replugging.
+/// across restarts (a USB camera's includes the port it is plugged into).
 pub(crate) struct Device {
     pub id: u64,
     pub name: String,
@@ -152,15 +152,17 @@ fn find(id: u64) -> Result<Retained<AVCaptureDevice>, &'static str> {
         .ok_or(NOT_FOUND)
 }
 
-/// The device's largest picture size that fits `want`, else its smallest: the encoder
-/// scales into the stream's size either way. Any pixel format will do, the output
-/// converts to BGRA.
-fn best_format(
-    device: &AVCaptureDevice,
-    (want_width, want_height): (u32, u32),
-) -> Option<(Retained<AVCaptureDeviceFormat>, (u32, u32))> {
-    let mut fits: Option<(Retained<AVCaptureDeviceFormat>, (u32, u32))> = None;
-    let mut smallest: Option<(Retained<AVCaptureDeviceFormat>, (u32, u32))> = None;
+/// A device format and its picture size.
+type Format = (Retained<AVCaptureDeviceFormat>, (u32, u32));
+
+/// The device's largest picture size that fits `want`, preferring sizes it delivers at
+/// 30 pictures a second (a USB 2 webcam lists some uncompressed sizes at 5 or 10), else
+/// its smallest: the encoder scales into the stream's size either way. Any pixel format
+/// will do, the output converts to BGRA.
+fn best_format(device: &AVCaptureDevice, (want_width, want_height): (u32, u32)) -> Option<Format> {
+    // Ranked by (reaches 30 pictures a second, area).
+    let mut fits: Option<((bool, u64), Format)> = None;
+    let mut smallest: Option<Format> = None;
     let area = |(width, height): (u32, u32)| u64::from(width) * u64::from(height);
     // SAFETY: A property read.
     for format in unsafe { device.formats() } {
@@ -177,13 +179,16 @@ fn best_format(
             continue;
         }
         let size = (width, height);
+        // SAFETY: Property reads.
+        let fast = unsafe { format.videoSupportedFrameRateRanges() }
+            .iter()
+            .any(|range| unsafe { range.maxFrameRate() } >= 29.0);
+        let rank = (fast, area(size));
         if width <= want_width
             && height <= want_height
-            && fits
-                .as_ref()
-                .is_none_or(|(_, best)| area(size) > area(*best))
+            && fits.as_ref().is_none_or(|(best, _)| rank > *best)
         {
-            fits = Some((format.clone(), size));
+            fits = Some((rank, (format.clone(), size)));
         }
         if smallest
             .as_ref()
@@ -192,7 +197,7 @@ fn best_format(
             smallest = Some((format, size));
         }
     }
-    fits.or(smallest)
+    fits.map(|(_, format)| format).or(smallest)
 }
 
 /// Camera access: asks the first time (macOS shows its own question), and waits for the
@@ -405,6 +410,8 @@ impl Drop for Camera {
             self.session.stopRunning();
             self.output.setSampleBufferDelegate_queue(None, None);
         }
+        // A picture already being handed over finishes before the camera is gone.
+        self._queue.exec_sync(|| {});
     }
 }
 
