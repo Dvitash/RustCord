@@ -43,12 +43,6 @@ impl RustCord {
             }
         }
 
-        let desc = "Lets you pick 1080p, 1440p, Source and 60 FPS when you Go Live without the Nitro or server boosts Discord asks for. Discord holds such streams to a low bitrate (about 4 Mbit/s), so viewers may get a lower frame rate or resolution than you picked. Discord's own app doesn't offer these qualities to such accounts.";
-        if let Some(v) = super::settings::toggle_row(ui, t, "All Go Live Qualities", desc, ex.go_live_any_quality) {
-            self.prefs.experiments.go_live_any_quality = v;
-            changed = true;
-        }
-
         let desc = "Records every request RustCord sends (to Discord's API, Spotify, and for pictures and media) and lists them live in a window you can keep open while you use RustCord, with how many went out in the last minute. Kept in memory only, never saved, and forgotten when switched off.";
         if let Some(v) = super::settings::toggle_row(ui, t, "Request Log", desc, ex.request_log) {
             self.prefs.experiments.request_log = v;
