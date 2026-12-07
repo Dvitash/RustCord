@@ -1255,7 +1255,9 @@ mod tests {
             width: 1920,
             height: 1080,
             stride: 1920 * 4,
-            data: (0..1920 * 1080 * 4).map(|index| (index % 251) as u8).collect(),
+            data: (0..1920 * 1080 * 4)
+                .map(|index| (index % 251) as u8)
+                .collect(),
         };
         let size = (settings.width as usize, settings.height as usize);
         let (encoded, keyframe) =
