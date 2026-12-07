@@ -3157,6 +3157,9 @@ impl RustCord {
         if names.is_empty() {
             names.push(if listing { crate::i18n::tr("Looking for cameras…").to_string() } else { crate::i18n::tr("No camera found").to_string() });
         }
+        if cfg!(target_os = "macos") && !self.prefs.experiments.macos_cameras {
+            note(ui, t, "Cameras on macOS are experimental. Turn them on in Settings → Experimental → Cameras on macOS.");
+        }
         let options: Vec<&str> = names.iter().map(String::as_str).collect();
         if let Some(i) = choice_row(ui, t, "camera_device", "Camera", "The camera RustCord turns on in a call (the camera button in the call's controls).", &options, current) {
             if let Some(d) = devices.get(i) {

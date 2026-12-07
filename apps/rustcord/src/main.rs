@@ -30,6 +30,7 @@ mod net_images;
 mod lottie;
 mod palette;
 mod paths;
+mod presence;
 mod shortcodes;
 mod spellcheck;
 mod highlight;
