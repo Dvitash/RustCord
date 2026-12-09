@@ -1094,14 +1094,34 @@ impl RustCord {
         }
     }
 
-    /// The star on a GIF: favourite it, or unfavourite it.
-    fn toggle_favorite_gif(&mut self, gif: FavoriteGif) {
+    /// The star on a GIF (picker tile or chat): favourite it, or unfavourite it.
+    pub(crate) fn toggle_favorite_gif(&mut self, gif: FavoriteGif) {
         if self.api_busy("expr:fav") {
             return;
         }
         let Some(f) = self.compose.frecency.as_ref() else { return };
         let add = !f.is_favorite_gif(&gif.url);
         self.send_favorite(gif, add, false);
+    }
+
+    /// Discord's star in the top right of a GIF in chat, while the pointer
+    /// is over it (filled gold once it's a favourite). True when the pointer
+    /// is on the star: a click there favourites instead of opening the viewer.
+    pub(crate) fn chat_gif_star(&self, ui: &Ui, rect: Rect, url: &str) -> bool {
+        let Some(f) = self.compose.frecency.as_ref() else { return false };
+        if !ui.rect_contains_pointer(rect) {
+            return false;
+        }
+        let sr = Rect::from_min_size(pos2(rect.right() - 34.0, rect.top() + 6.0), vec2(28.0, 28.0));
+        let on_star = ui.rect_contains_pointer(sr);
+        let fav = f.is_favorite_gif(url);
+        ui.painter().rect_filled(sr, 6.0, Color32::from_black_alpha(if on_star { 210 } else { 150 }));
+        let (glyph, c) = if fav { (GLYPH_STAR_FILLED, GOLD) } else { (GLYPH_STAR, if on_star { GOLD } else { Color32::WHITE }) };
+        ui.painter().text(sr.center(), Align2::CENTER_CENTER, glyph, icon_font(15.0), c);
+        if on_star {
+            ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+        }
+        on_star
     }
 
     /// PATCH settings-proto 2 with just the favourite GIFs field (every
@@ -1125,6 +1145,10 @@ impl RustCord {
 
     pub fn expression_picker_ui(&mut self, ctx: &egui::Context) {
         self.frecency_tick();
+        // Favourite GIFs, for the stars on GIFs in chat (the picker fetches its own).
+        if self.compose.frecency.is_none() && self.store.me.is_some() {
+            self.want_frecency();
+        }
         self.gif_search_tick();
         let Some(p) = self.compose.expression.as_ref() else { return };
         // Gone with its channel, or a reaction picker took over.

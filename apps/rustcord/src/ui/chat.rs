@@ -39,6 +39,8 @@ pub enum UiAction {
     MemberMenu { guild: Id, user: Box<User>, pos: Pos2 },
     /// Open an image / GIF in the in-app viewer.
     View(crate::features::MediaView),
+    /// The star on a GIF in chat: favourite it, or unfavourite it.
+    FavoriteGif(discord::settings_proto::FavoriteGif),
     /// A server tag was clicked: show that server's card.
     OpenTag { guild: Id, pos: Pos2 },
     /// A sticker in a message was clicked: its popout (pack or server).
@@ -1368,6 +1370,7 @@ impl RustCord {
                 }
             }
             UiAction::View(v) => self.viewer = Some(v),
+            UiAction::FavoriteGif(gif) => self.toggle_favorite_gif(gif),
             UiAction::OpenTag { guild, pos } => self.open_tag_popout(guild, pos),
             UiAction::OpenSticker { sticker, channel, message, anchor } => self.open_sticker_popout(sticker, channel, message, anchor),
         }
@@ -2312,7 +2315,12 @@ impl RustCord {
                     ui.painter().text(chip.center(), Align2::CENTER_CENTER, "ALT", FontId::new(12.0, egui::FontFamily::Name(crate::style::BOLD.into())), Color32::WHITE);
                     ui.interact(chip, egui::Id::new(("alt", a.id)), Sense::hover()).on_hover_text(alt);
                 }
-                if r.clicked() {
+                let on_star = is_gif && !base.starts_with("bytes://") && self.chat_gif_star(ui, r.rect, &a.url);
+                if r.clicked() && on_star {
+                    let src = if a.proxy_url.is_empty() { a.url.clone() } else { a.proxy_url.clone() };
+                    let (width, height) = (a.width.unwrap_or(0), a.height.unwrap_or(0));
+                    actions.push(UiAction::FavoriteGif(discord::settings_proto::FavoriteGif { url: a.url.clone(), src, format: 1, width, height, order: 0 }));
+                } else if r.clicked() {
                     // Open in the viewer, at a size that fits a big window.
                     let natural = (a.width.unwrap_or(1200) as f32, a.height.unwrap_or(800) as f32);
                     let (vw, vh) = fit(natural.0, natural.1, 1600.0, 1000.0);
@@ -4321,6 +4329,10 @@ impl RustCord {
             if wanted.is_some() {
                 self.toggle_expression(ch, tab, expr_anchor);
             }
+        }
+        // Ctrl+G: the GIF tab, as in Discord (again closes it).
+        if ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::G)) {
+            self.toggle_expression(ch, crate::features::ExpressionTab::Gifs, expr_anchor);
         }
 
         if edit_last {
