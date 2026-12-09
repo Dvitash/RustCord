@@ -1039,7 +1039,7 @@ impl ImageLoader for VideoLoader {
 
 /// MP4 → frames scaled to fit `limits` (see [`decode_limits`]), with their
 /// timing (GIF clips).
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn decode_mp4(bytes: &[u8], (max_w, max_h, max_frames): (usize, usize, usize)) -> Result<Clip, String> {
     let limit = max_frames * 3;
     // When the file says how many frames it has, only those the clip keeps
@@ -1066,8 +1066,8 @@ fn decode_mp4(bytes: &[u8], (max_w, max_h, max_frames): (usize, usize, usize)) -
 /// Decode an MP4 with Windows' own decoder (Media Foundation: every H.264
 /// profile, B-frames, GPU-assisted), handing each frame (timestamp in 100 ns,
 /// image made by `scale` from the decoder's) to `on_frame` until it returns
-/// false.
-#[cfg(windows)]
+/// false. (Linux: ffmpeg's decoder, see video_ffmpeg.rs.)
+#[cfg(any(windows, target_os = "linux"))]
 pub fn mp4_frames(bytes: &[u8], scale: &dyn Fn(&FrameRows) -> ColorImage, on_frame: &mut dyn FnMut(i64, ColorImage) -> bool) -> Result<(), String> {
     mp4_frames_ctl(MediaSrc::Bytes(bytes), scale, &mut || None, &mut |_| {}, on_frame)
 }
@@ -1081,6 +1081,9 @@ pub enum MediaSrc<'a> {
     Bytes(&'a [u8]),
     Url(&'a str),
 }
+
+#[cfg(target_os = "linux")]
+pub use crate::video_ffmpeg::{mp4_audio_stream, mp4_first_frame, mp4_frames_ctl};
 
 /// The audio track Discord plays (#71). Chromium plays the first audio track
 /// an MP4 marks enabled (tkhd), else the first one. RustCord asked Media
@@ -1767,7 +1770,7 @@ pub fn mp4_audio_stream(
 /// A looping clip from decoded frames: `frames` are those stored, `times`
 /// their timestamps (100 ns units), `stamps` every decoded frame's. Each kept
 /// frame shows until the next kept one; at most `max_frames` are kept.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn clip_from_frames(frames: Frames, times: &[i64], stamps: &[i64], max_frames: usize) -> Result<Clip, String> {
     let (Some(&start), Some(&last)) = (times.first(), stamps.last()) else {
         return Err("no frames decoded".into());
@@ -1793,7 +1796,7 @@ fn clip_from_frames(frames: Frames, times: &[i64], stamps: &[i64], max_frames: u
 
 /// How many pictures an MP4's video track has (its sample table's count),
 /// read from the file's boxes; `None` when it can't be read.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn mp4_frame_count(bytes: &[u8]) -> Option<usize> {
     /// The boxes in `data`: (type, contents).
     fn boxes(mut data: &[u8]) -> impl Iterator<Item = (&[u8], &[u8])> {
@@ -1834,7 +1837,7 @@ fn mp4_frame_count(bytes: &[u8]) -> Option<usize> {
     })
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 fn decode_mp4(_bytes: &[u8], _limits: (usize, usize, usize)) -> Result<Clip, String> {
     Err("video decoding is only available on Windows".into())
 }
@@ -2268,7 +2271,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     fn mp4_clips_store_only_the_frames_they_keep() {
         let mp4_box = |kind: &[u8], parts: &[&[u8]]| {
             let body = parts.concat();

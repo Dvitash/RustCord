@@ -45,6 +45,8 @@ mod system_fonts;
 mod ui;
 mod updater;
 mod video;
+#[cfg(target_os = "linux")]
+mod video_ffmpeg;
 mod window_frame;
 mod window_place;
 

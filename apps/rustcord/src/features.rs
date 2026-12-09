@@ -138,6 +138,10 @@ pub struct ComposeTools {
     pub mention_searched: Option<(Id, String)>,
     /// Put the cursor in the composer next frame.
     pub focus_composer: bool,
+    /// What had the keyboard focus when the composer was last drawn: Escape
+    /// marks the channel read only if that was the composer or nothing (not
+    /// a search box or a message being edited, which egui unfocuses first).
+    pub focus_before: Option<egui::Id>,
     /// You clicked away from this channel's message box: it stays without the
     /// cursor until you click it again, type, or change channel.
     pub blurred: Option<Id>,

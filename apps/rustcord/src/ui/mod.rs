@@ -204,6 +204,18 @@ impl RustCord {
                             nav = Some(fwd);
                         }
                     }
+                    // The mouse's back / forward side buttons, as in Discord.
+                    if nav.is_none() {
+                        nav = ctx.input(|i| {
+                            if i.pointer.button_pressed(egui::PointerButton::Extra1) {
+                                Some(false)
+                            } else if i.pointer.button_pressed(egui::PointerButton::Extra2) {
+                                Some(true)
+                            } else {
+                                None
+                            }
+                        });
+                    }
                 }
                 if let Some(fwd) = nav {
                     self.navigate_history(fwd);

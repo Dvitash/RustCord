@@ -3918,8 +3918,12 @@ impl RustCord {
         let send = focused && ui.input_mut(|i| !i.modifiers.shift && i.consume_key(Modifiers::NONE, Key::Enter));
         // Appearance → Chat Box → "Show send message button".
         let mut send_clicked = false;
-        // (With the right-click menu open, Escape just closes the menu.)
-        if focused && self.compose.text_menu.is_none() && ui.input(|i| i.key_pressed(Key::Escape)) {
+        // (With the right-click menu open, Escape just closes the menu.) It
+        // also works with no box focused (after a click in the messages), as
+        // in Discord, but not when it just left another box.
+        let escape_here = focused || self.compose.focus_before.is_none_or(|f| f == id);
+        self.compose.focus_before = ui.memory(|m| m.focused());
+        if escape_here && self.compose.text_menu.is_none() && ui.input(|i| i.key_pressed(Key::Escape)) {
             if self.reply.is_some() {
                 cancel_reply = true;
             } else if self.new_since.is_some_and(|n| n.channel == ch) || self.unread_marker.contains_key(&ch) {
@@ -4065,6 +4069,14 @@ impl RustCord {
                         .margin(vec2(4.0, 17.0))
                         .layouter(&mut layouter)
                         .show(ui);
+                    // egui drops a text box's focus on Escape unless its filter
+                    // takes Escape; the box keeps it, as Discord's does, so
+                    // Escape reaches the code above (mark read, cancel reply,
+                    // close the "@" list). The rest is TextEdit's own filter.
+                    if out.response.has_focus() {
+                        let filter = egui::EventFilter { horizontal_arrows: true, vertical_arrows: true, tab: false, escape: true };
+                        ui.memory_mut(|m| m.set_focus_lock_filter(id, filter));
+                    }
                     if let Some(range) = kept_selection.filter(|_| out.response.hovered()) {
                         out.state.cursor.set_char_range(Some(range));
                         out.state.clone().store(ui.ctx(), id);
