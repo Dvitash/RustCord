@@ -568,6 +568,13 @@ pub fn forget_file(url: &str) {
     }
 }
 
+/// The disk cache's copy of a picture, if it has one (the sender's avatar
+/// for a Linux notification).
+pub fn disk_file(url: &str) -> Option<std::path::PathBuf> {
+    let path = crate::paths::cache_dir()?.join(DISK_DIR).join(disk_name(url));
+    path.is_file().then_some(path)
+}
+
 /// File name for a URL (FNV-1a hash + length; collisions are harmless
 /// enough here: at worst a wrong picture until the cache is cleared).
 fn disk_name(url: &str) -> String {

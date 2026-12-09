@@ -6,7 +6,9 @@
 //! The icon lives on its own thread with a hidden window for its messages
 //! (plain Win32: Shell_NotifyIcon, TrackPopupMenu); picks reach the app over a
 //! channel and wake it. On Linux it is a StatusNotifierItem on the session bus
-//! (`ksni`), which is what KDE, XFCE and Cinnamon panels show.
+//! (`ksni`), which is what KDE, XFCE and Cinnamon panels show, and
+//! notifications go to the desktop's notification server
+//! (`org.freedesktop.Notifications`).
 
 #[cfg(not(any(windows, target_os = "linux")))]
 use std::sync::mpsc::Receiver;
@@ -33,7 +35,7 @@ pub enum TrayAction {
 #[cfg(windows)]
 pub use win::{ask_others_to_quit, from_tray, has_taskbar_button, is_foreground, notify, others_running, remove, round_corners, set_badge, taskbar_restarted, set_window_icons, start, system_animations, system_high_contrast, system_light_theme, take_keyboard_focus, to_tray};
 #[cfg(target_os = "linux")]
-pub use linux::{remove, start};
+pub use linux::{notify, remove, start};
 
 #[cfg(not(any(windows, target_os = "linux")))]
 pub fn start(_: eframe::egui::Context) -> Option<Receiver<TrayAction>> {
@@ -55,8 +57,8 @@ pub fn is_foreground(_: isize) -> Option<bool> {
 pub fn take_keyboard_focus(_: isize) {}
 #[cfg(not(windows))]
 pub fn set_window_icons(_: isize) {}
-#[cfg(not(windows))]
-pub fn notify(_: &str, _: &str) {}
+#[cfg(not(any(windows, target_os = "linux")))]
+pub fn notify(_: &str, _: &str, _: Option<&std::path::Path>) {}
 #[cfg(not(any(windows, target_os = "macos")))]
 pub fn set_badge(_: isize, _: Badge) {}
 /// (Elsewhere the badge has nothing to lose it.)
@@ -142,7 +144,7 @@ pub fn system_high_contrast() -> bool {
 mod linux {
     use super::TrayAction;
     use std::sync::mpsc::{Receiver, Sender};
-    use std::sync::{Mutex, OnceLock};
+    use std::sync::{LazyLock, Mutex, OnceLock};
 
     /// The running tray service, kept so it can be taken down before exiting.
     static TRAY: OnceLock<Mutex<Option<ksni::blocking::Handle<Tray>>>> = OnceLock::new();
@@ -231,6 +233,7 @@ mod linux {
     pub fn start(ctx: eframe::egui::Context) -> Option<Receiver<TrayAction>> {
         use ksni::blocking::TrayMethods;
         let (tx, rx) = std::sync::mpsc::channel();
+        let _ = CLICKS.set((tx.clone(), ctx.clone()));
         match (Tray { tx, ctx }).spawn() {
             Ok(handle) => {
                 *TRAY.get_or_init(|| Mutex::new(None)).lock().ok()? = Some(handle);
@@ -243,6 +246,130 @@ mod linux {
                 None
             }
         }
+    }
+
+    /// Where clicks on RustCord's notifications go: the tray's channel, and
+    /// the UI to wake. Set by [`start`]; without a tray icon nobody listens.
+    static CLICKS: OnceLock<(Sender<TrayAction>, eframe::egui::Context)> = OnceLock::new();
+
+    /// A notification waiting for the notifier thread.
+    struct Note {
+        title: String,
+        body: String,
+        image: Option<String>,
+    }
+
+    /// The notifier thread's queue; the thread starts with the first
+    /// notification. `None` when it couldn't start.
+    static NOTES: LazyLock<Option<tokio::sync::mpsc::UnboundedSender<Note>>> = LazyLock::new(|| {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        match std::thread::Builder::new().name("notifications".into()).spawn(move || notifier(rx)) {
+            Ok(_) => Some(tx),
+            Err(e) => {
+                log::warn!("notifications: couldn't start ({e})");
+                None
+            }
+        }
+    });
+
+    const BUS_NAME: &str = "org.freedesktop.Notifications";
+    const BUS_PATH: &str = "/org/freedesktop/Notifications";
+
+    /// A desktop notification (silent: RustCord plays its own sound), with
+    /// `image` (the sender's avatar) as its picture. Clicking the latest one
+    /// sends [`TrayAction::Notification`]; clicking an older one only brings
+    /// RustCord up, since only the latest one's channel is remembered.
+    pub fn notify(title: &str, text: &str, image: Option<&std::path::Path>) {
+        let Some(notes) = NOTES.as_ref() else { return };
+        // The body is markup to the server: only <, > and & need escaping.
+        let mut body = String::with_capacity(text.len());
+        for c in text.chars() {
+            match c {
+                '<' => body.push_str("&lt;"),
+                '>' => body.push_str("&gt;"),
+                '&' => body.push_str("&amp;"),
+                c => body.push(c),
+            }
+        }
+        let image = image.and_then(|p| p.to_str()).map(str::to_string);
+        let _ = notes.send(Note { title: title.to_string(), body, image });
+    }
+
+    /// Sends the queued notifications and watches for clicks on them.
+    fn notifier(mut notes: tokio::sync::mpsc::UnboundedReceiver<Note>) {
+        use futures_util::StreamExt;
+        let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return };
+        rt.block_on(async move {
+            let conn = match zbus::Connection::session().await {
+                Ok(c) => c,
+                Err(e) => {
+                    log::warn!("notifications: no session bus ({e})");
+                    return;
+                }
+            };
+            let rule = zbus::MatchRule::builder()
+                .msg_type(zbus::message::Type::Signal)
+                .interface(BUS_NAME)
+                .and_then(|b| b.member("ActionInvoked"))
+                .map(|b| b.build());
+            let mut clicks = match rule {
+                Ok(rule) => zbus::MessageStream::for_match_rule(rule, &conn, None).await.map_err(|e| log::warn!("notifications: clicks not watched ({e})")).ok(),
+                Err(e) => {
+                    log::warn!("notifications: clicks not watched ({e})");
+                    None
+                }
+            };
+            // The IDs of the notifications sent, newest last.
+            let mut sent = std::collections::VecDeque::<u32>::new();
+            loop {
+                let click = async {
+                    match clicks.as_mut() {
+                        Some(stream) => stream.next().await,
+                        None => std::future::pending().await,
+                    }
+                };
+                tokio::select! {
+                    note = notes.recv() => {
+                        let Some(note) = note else { break };
+                        match show(&conn, &note).await {
+                            Ok(id) => {
+                                sent.push_back(id);
+                                if sent.len() > 64 {
+                                    sent.pop_front();
+                                }
+                            }
+                            Err(e) => log::warn!("notifications: not shown ({e})"),
+                        }
+                    }
+                    Some(Ok(msg)) = click => {
+                        let Ok((id, _action)) = msg.body().deserialize::<(u32, &str)>() else { continue };
+                        let Some(at) = sent.iter().position(|s| *s == id) else { continue };
+                        let action = if at + 1 == sent.len() { TrayAction::Notification } else { TrayAction::Open };
+                        if let Some((tx, ctx)) = CLICKS.get() {
+                            let _ = tx.send(action);
+                            ctx.request_repaint();
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    /// One notification. Its "default" action is the click on the card.
+    async fn show(conn: &zbus::Connection, note: &Note) -> zbus::Result<u32> {
+        use zbus::zvariant::Value;
+        let mut hints = std::collections::HashMap::<&str, Value>::new();
+        hints.insert("desktop-entry", Value::from("rustcord"));
+        hints.insert("category", Value::from("im.received"));
+        hints.insert("suppress-sound", Value::from(true));
+        if let Some(image) = &note.image {
+            hints.insert("image-path", Value::from(image.as_str()));
+        }
+        let actions = ["default", crate::i18n::tr("Open")];
+        let reply = conn
+            .call_method(Some(BUS_NAME), BUS_PATH, Some(BUS_NAME), "Notify", &("RustCord", 0u32, "rustcord", note.title.as_str(), note.body.as_str(), &actions[..], hints, -1i32))
+            .await?;
+        reply.body().deserialize::<u32>()
     }
 
     /// Take the icon away before exiting.
@@ -373,7 +500,7 @@ mod win {
 
     /// A Windows notification from the tray icon (silent: RustCord plays its
     /// own sound). Clicking it sends [`TrayAction::Notification`].
-    pub fn notify(title: &str, text: &str) {
+    pub fn notify(title: &str, text: &str, _image: Option<&std::path::Path>) {
         let h = TRAY_HWND.load(Ordering::Acquire);
         if h == 0 {
             return;

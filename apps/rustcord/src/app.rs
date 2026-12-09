@@ -1079,6 +1079,11 @@ impl RustCord {
             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
         }
         ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        // Wayland has no focus request: asking for attention is what makes
+        // the compositor bring the window up (Hyprland's drop-down handles it).
+        if cfg!(target_os = "linux") {
+            ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(egui::UserAttentionType::Informational));
+        }
         self.window_hidden = false;
     }
 
@@ -3497,7 +3502,7 @@ impl RustCord {
         crate::ui::SPOILERS.store(spoilers, std::sync::atomic::Ordering::Relaxed);
     }
 
-    /// A DM or a mention arrived: the Windows notification and the sound
+    /// A DM or a mention arrived: the desktop notification and the sound
     /// (Settings → Notifications), unless you're looking at that channel.
     fn message_alert(&mut self, guild: Option<Id>, channel: Id, author: Id, who: &str, text: &str) {
         let muted = self.store.channel_muted(channel) || guild.is_some_and(|g| self.store.guild_muted(g));
@@ -3542,15 +3547,23 @@ impl RustCord {
         body.push_str(rest);
         let body = if body.trim().is_empty() { crate::i18n::tr("Sent an attachment").to_string() } else { body };
         self.notified = Some((guild, channel));
-        crate::tray::notify(&title, &body);
+        // Linux notifications show the sender's avatar, when it's on disk.
+        let avatar = if cfg!(target_os = "linux") {
+            self.store.users.get(&author).and_then(|u| [80, 64, 32].into_iter().find_map(|size| crate::net_images::disk_file(&u.avatar_or_default(size))))
+        } else {
+            None
+        };
+        crate::tray::notify(&title, &body, avatar.as_deref());
     }
 
     /// The taskbar button's badge, or the Dock icon's on macOS (Settings →
     /// Notifications → Badges): your mentions and DMs counted, else a dot for
-    /// unread messages. Looked at once a second.
+    /// unread messages. On Linux the count goes in the window title as
+    /// "(N) RustCord", which is where Discord's web client puts it and where
+    /// panels read it from. Looked at once a second.
     fn update_badge(&mut self) {
-        // (Windows needs the window's handle for it; the Dock doesn't.)
-        let window_known = self.hwnd != 0 || cfg!(target_os = "macos");
+        // (Windows needs the window's handle for it; the Dock and the title don't.)
+        let window_known = self.hwnd != 0 || cfg!(any(target_os = "macos", target_os = "linux"));
         if !window_known || self.badge_at.is_some_and(|t| t.elapsed() < Duration::from_secs(1)) {
             return;
         }
@@ -3576,7 +3589,15 @@ impl RustCord {
         self.badge_button = button;
         if button && (badge != self.badge || dropped) {
             self.badge = badge;
-            crate::tray::set_badge(self.hwnd, badge);
+            if cfg!(target_os = "linux") {
+                let title = match badge {
+                    Badge::Count(n) => format!("({n}) RustCord"),
+                    Badge::Dot | Badge::None => "RustCord".to_string(),
+                };
+                self.ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
+            } else {
+                crate::tray::set_badge(self.hwnd, badge);
+            }
         }
     }
 

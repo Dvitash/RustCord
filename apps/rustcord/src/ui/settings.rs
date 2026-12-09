@@ -1874,7 +1874,7 @@ impl RustCord {
             self.prefs.desktop_notifications = v;
             self.save_prefs();
             if v {
-                crate::tray::notify("RustCord", crate::i18n::tr("Notifications are on."));
+                crate::tray::notify("RustCord", crate::i18n::tr("Notifications are on."), None);
             }
         }
         subheading(ui, t, "Notify me when...");

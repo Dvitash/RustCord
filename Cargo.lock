@@ -5605,6 +5605,7 @@ dependencies = [
  "embed-resource",
  "env_logger",
  "flate2",
+ "futures-util",
  "gtk",
  "iana-time-zone",
  "image",
@@ -5639,6 +5640,7 @@ dependencies = [
  "windows-sys 0.59.0",
  "winit",
  "wry",
+ "zbus 5.19.0",
 ]
 
 [[package]]
