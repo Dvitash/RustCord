@@ -181,6 +181,8 @@ pub struct RustCord {
     /// view's top, px from its top to the view's). Kept by the message list;
     /// switching back to a server puts its chat back there.
     pub scroll_marks: std::cell::RefCell<HashMap<Id, (Id, f32)>>,
+    /// Messages and reactions moving in and out of the open chat.
+    pub message_motion: std::cell::RefCell<crate::ui::message_motion::MessageMotion>,
     /// Put a chat back where you were: (channel, message, px, older pages
     /// loaded looking for it).
     pub scroll_restore: std::cell::Cell<Option<(Id, Id, f32, u8)>>,
@@ -658,6 +660,7 @@ impl RustCord {
             collapsed_synced: HashSet::new(),
             fold_save_at: None,
             scroll_marks: Default::default(),
+            message_motion: Default::default(),
             scroll_restore: Default::default(),
             restore_nav: nav.as_ref().map(|n| (n.guild, n.channel)),
             nav_dirty: Default::default(),
@@ -2118,6 +2121,13 @@ impl RustCord {
             None => return,
         };
         if action == DeleteAction::Remove {
+            // In the open chat it fades out where it was (Phoenix).
+            if self.screen == Screen::Main && self.current_channel == Some(channel) && crate::ui::message_motion::live() {
+                if let Some(m) = self.store.message(channel, id).cloned() {
+                    let now = self.ctx.input(|i| i.time);
+                    self.message_motion.get_mut().deleted(m, now);
+                }
+            }
             self.store.remove_message(channel, id);
         }
         if self.editing.as_ref().is_some_and(|e| e.msg == id) {

@@ -21,6 +21,7 @@ mod mentions;
 pub mod search;
 pub mod select;
 pub mod motion;
+pub mod message_motion;
 mod popups;
 pub mod process_viewer;
 mod profile;
@@ -79,6 +80,10 @@ pub const SIDEBAR_MAX: f32 = 432.0;
 /// The channel list's default width.
 pub const SIDEBAR: f32 = SIDEBAR_DEFAULT - GUILD_BAR;
 pub const MEMBERS: f32 = 264.0;
+/// The member list's slide in, started as it's opened.
+pub fn members_slide() -> egui::Id {
+    egui::Id::new("members_slide")
+}
 pub const HEADER: f32 = 48.0;
 /// Space kept free under the server and channel lists for the floating user panel.
 pub const USER_PANEL_SPACE: f32 = 72.0;
@@ -466,6 +471,9 @@ impl RustCord {
             && self.current_channel.and_then(|c| self.store.channels.get(&c)).is_some_and(|c| channel_kind::is_text(c.kind));
         let group = self.current_channel.filter(|c| self.store.channels.get(c).is_some_and(|c| c.kind == channel_kind::GROUP_DM));
         let ctx = ui.ctx().clone();
+        // Opened from the header, the list slides in from the window's right
+        // edge (Phoenix); the chat makes room for it at once.
+        let slide = MEMBERS * (1.0 - motion::progress(&ctx, members_slide(), motion::Spring::SLIDE));
         if let Some(ch) = group.filter(|_| self.show_group_members) {
             SidePanel::right("group_members")
                 .exact_width(MEMBERS)
@@ -473,10 +481,12 @@ impl RustCord {
                 .show_separator_line(false)
                 .frame(Frame::none().fill(t.page(t.bg_primary)))
                 .show_inside(ui, |ui| {
-                    paint_theme_surface(&ctx, ui.painter(), ui.max_rect(), 0.0, surface::CHAT, &t);
-                    let r = ui.max_rect();
-                    ui.painter().vline(r.left() + 0.5, r.y_range(), Stroke::new(1.0_f32, t.border_subtle));
-                    self.group_member_list_ui(ui, ch)
+                    slid_in(ui, slide, |ui| {
+                        paint_theme_surface(&ctx, ui.painter(), ui.max_rect(), 0.0, surface::CHAT, &t);
+                        let r = ui.max_rect();
+                        ui.painter().vline(r.left() + 0.5, r.y_range(), Stroke::new(1.0_f32, t.border_subtle));
+                        self.group_member_list_ui(ui, ch)
+                    })
                 });
         } else if in_guild_text && self.show_members {
             SidePanel::right("member_list")
@@ -485,11 +495,13 @@ impl RustCord {
                 .show_separator_line(false)
                 .frame(Frame::none().fill(t.page(t.bg_primary)))
                 .show_inside(ui, |ui| {
-                    paint_theme_surface(&ctx, ui.painter(), ui.max_rect(), 0.0, surface::CHAT, &t);
-                    // Discord's hairline down its left edge.
-                    let r = ui.max_rect();
-                    ui.painter().vline(r.left() + 0.5, r.y_range(), Stroke::new(1.0_f32, t.border_subtle));
-                    self.member_list_ui(ui)
+                    slid_in(ui, slide, |ui| {
+                        paint_theme_surface(&ctx, ui.painter(), ui.max_rect(), 0.0, surface::CHAT, &t);
+                        // Discord's hairline down its left edge.
+                        let r = ui.max_rect();
+                        ui.painter().vline(r.left() + 0.5, r.y_range(), Stroke::new(1.0_f32, t.border_subtle));
+                        self.member_list_ui(ui)
+                    })
                 });
         } else if let Some(user) = self.dm_recipient().filter(|_| self.show_dm_profile && dm_profile_fits(&ctx)) {
             // Discord's 320 px aside over the chat's own background, the
@@ -510,9 +522,32 @@ impl RustCord {
     /// the 56 px account row inside a 1 px border, plus "Voice Connected" in a
     /// call (a line more with Rencord's CallTimer).
     pub fn user_panel_height(&self) -> f32 {
+        58.0 + self.voice_panel_full() * self.voice_panel_risen() + self.spotify_panel_height()
+    }
+
+    /// "Voice Connected"'s full height in the user panel (0 outside a call).
+    fn voice_panel_full(&self) -> f32 {
         let timer = if self.call_timer_since().is_some() { crate::voice_call::CALL_TIMER_LINE } else { 0.0 };
-        let voice = if self.voice.is_some() { crate::voice_call::VOICE_PANEL_H + timer } else { 0.0 };
-        58.0 + voice + self.spotify_panel_height()
+        if self.voice.is_some() { crate::voice_call::VOICE_PANEL_H + timer } else { 0.0 }
+    }
+
+    /// How far "Voice Connected" has risen into the user panel, 0 to 1: as
+    /// you join a call it slides up from behind your account row (Phoenix).
+    /// The same all through a frame, however often it's asked.
+    fn voice_panel_risen(&self) -> f32 {
+        let (rise, shown) = (egui::Id::new("voice_panel_rise"), egui::Id::new("voice_panel_shown"));
+        let in_voice = self.voice.is_some();
+        if self.ctx.data(|d| d.get_temp::<bool>(shown)).unwrap_or(false) != in_voice {
+            self.ctx.data_mut(|d| d.insert_temp(shown, in_voice));
+            if in_voice {
+                motion::start(&self.ctx, rise);
+            }
+        }
+        if in_voice {
+            motion::progress(&self.ctx, rise, motion::Spring::SLIDE)
+        } else {
+            0.0
+        }
     }
 
     /// Space the server and channel lists stop short of the window's bottom:
@@ -553,8 +588,11 @@ impl RustCord {
                     ui.painter().hline(rect.x_range(), area.bottom(), Stroke::new(1.0_f32, t.border_subtle));
                 }
                 if in_voice {
-                    let top = Rect::from_min_max(pos2(rect.left() + 6.0, rect.top() + spotify_h + 6.0), pos2(rect.right() - 6.0, account.top()));
+                    // Laid out at its full height on your account row, and
+                    // cut off at the card's top while it rises.
+                    let top = Rect::from_min_max(pos2(rect.left() + 6.0, account.top() - self.voice_panel_full() + 6.0), pos2(rect.right() - 6.0, account.top()));
                     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(top).layout(egui::Layout::top_down(egui::Align::Min)));
+                    child.set_clip_rect(Rect::from_min_max(pos2(rect.left(), rect.top() + spotify_h), rect.max).intersect(ui.clip_rect()));
                     self.voice_panel(&mut child, &t);
                     ui.painter().hline(rect.x_range(), account.top(), Stroke::new(1.0_f32, t.border_subtle));
                 }
@@ -606,6 +644,18 @@ impl RustCord {
                 }
             });
     }
+}
+
+/// Lays `add` out `dx` points right of where `ui` would put it, cut off at
+/// `ui`'s edge: a side panel sliding in. (Always in a child, so the panel's
+/// widgets keep their ids when the slide ends.)
+fn slid_in<R>(ui: &mut Ui, dx: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let full = ui.max_rect();
+    let mut inner = ui.new_child(egui::UiBuilder::new().id_salt("slid_in").max_rect(full.translate(vec2(dx.max(0.0).round(), 0.0))).layout(*ui.layout()));
+    inner.set_clip_rect(full.intersect(ui.clip_rect()));
+    let r = add(&mut inner);
+    ui.advance_cursor_after_rect(full);
+    r
 }
 
 /// A title bar button's glyph (`cmd` 0 close, 1 maximize or restore, 2
