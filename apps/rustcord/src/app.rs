@@ -3197,10 +3197,10 @@ impl RustCord {
     }
 
     /// Down to the newest message (see `message_list`), and not back up here
-    /// later: after sending, and on Escape.
-    pub fn snap_to_bottom(&mut self, channel: Id) {
+    /// later: after sending (scrolling there), and on Escape (`instant`).
+    pub fn snap_to_bottom(&mut self, channel: Id, instant: bool) {
         let until = self.ctx.input(|i| i.time) + 1.0;
-        self.ctx.data_mut(|d| d.insert_temp(egui::Id::new(("sent_to_bottom", channel.0)), until));
+        self.ctx.data_mut(|d| d.insert_temp(egui::Id::new(("sent_to_bottom", channel.0)), (until, instant)));
         self.scroll_marks.borrow_mut().remove(&channel);
     }
 
@@ -3212,7 +3212,7 @@ impl RustCord {
         if self.new_since.is_some_and(|n| n.channel == channel) {
             self.new_since = None;
         }
-        self.snap_to_bottom(channel);
+        self.snap_to_bottom(channel, false);
         static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed) & 0xFFF;
         let nonce = Id(Id::from_timestamp_ms(now_ms()).0 | n);

@@ -1888,13 +1888,15 @@ impl RustCord {
                 // A message you just sent: down to it, wherever you'd scrolled (Discord
                 // does). For a second, since rows that were far out of view grow to
                 // their real height once they're laid out, after the first jump.
+                // Escape asks for the same without the scrolling animation.
                 let sent = egui::Id::new(("sent_to_bottom", ch.0));
-                if let Some(until) = ui.data(|d| d.get_temp::<f64>(sent)) {
+                if let Some((until, instant)) = ui.data(|d| d.get_temp::<(f64, bool)>(sent)) {
                     if ui.input(|i| i.time) > until {
-                        ui.data_mut(|d| d.remove::<f64>(sent));
+                        ui.data_mut(|d| d.remove::<(f64, bool)>(sent));
                     } else {
                         if !at_bottom {
-                            ui.scroll_to_cursor(Some(egui::Align::BOTTOM));
+                            let animation = if instant { egui::style::ScrollAnimation::none() } else { ui.style().scroll_animation };
+                            ui.scroll_to_cursor_animation(Some(egui::Align::BOTTOM), animation);
                         }
                         ui.ctx().request_repaint();
                     }
@@ -3932,7 +3934,7 @@ impl RustCord {
                 if self.new_since.is_some_and(|n| n.channel == ch) || self.unread_marker.contains_key(&ch) {
                     self.mark_channel_read(ch);
                 }
-                self.snap_to_bottom(ch);
+                self.snap_to_bottom(ch, true);
             }
         }
         if cancel_reply {
