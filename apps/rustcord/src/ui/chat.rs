@@ -3926,9 +3926,13 @@ impl RustCord {
         if escape_here && self.compose.text_menu.is_none() && ui.input(|i| i.key_pressed(Key::Escape)) {
             if self.reply.is_some() {
                 cancel_reply = true;
-            } else if self.new_since.is_some_and(|n| n.channel == ch) || self.unread_marker.contains_key(&ch) {
-                // Discord: Escape marks the channel read (bar and NEW line go).
-                self.mark_channel_read(ch);
+            } else {
+                // Discord: Escape marks the channel read (bar and NEW line go)
+                // and takes the chat down to the newest message.
+                if self.new_since.is_some_and(|n| n.channel == ch) || self.unread_marker.contains_key(&ch) {
+                    self.mark_channel_read(ch);
+                }
+                self.snap_to_bottom(ch);
             }
         }
         if cancel_reply {
