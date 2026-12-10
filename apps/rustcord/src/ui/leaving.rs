@@ -4,6 +4,7 @@
 //! it from then on.
 
 use crate::app::RustCord;
+use discord::model::Id;
 use eframe::egui::{self, vec2, Align2, Color32, FontFamily, FontId, Key, Order, RichText, Sense, Stroke};
 
 /// Discord's own sites: their links open straight away.
@@ -19,6 +20,32 @@ fn under(host: &str, domain: &str) -> bool {
     host == domain || host.ends_with(&format!(".{domain}"))
 }
 
+/// Where a link to a Discord channel or message points
+/// (`discord.com/channels/<server or @me>/<channel>[/<message>]`, PTB and
+/// Canary too): the server (`None` for DMs), the channel and the message.
+pub fn channel_link(url: &str) -> Option<(Option<Id>, Id, Option<Id>)> {
+    const HOSTS: [&str; 7] = ["discord.com", "www.discord.com", "ptb.discord.com", "canary.discord.com", "discordapp.com", "ptb.discordapp.com", "canary.discordapp.com"];
+    let u = url::Url::parse(url).ok()?;
+    if !HOSTS.contains(&u.host_str()?.trim_end_matches('.').to_ascii_lowercase().as_str()) {
+        return None;
+    }
+    let id = |s: &str| s.parse::<u64>().ok().map(Id);
+    let mut parts = u.path_segments()?.filter(|s| !s.is_empty());
+    if parts.next()? != "channels" {
+        return None;
+    }
+    let guild = match parts.next()? {
+        "@me" => None,
+        g => Some(id(g)?),
+    };
+    let channel = id(parts.next()?)?;
+    let msg = match parts.next() {
+        Some(m) => Some(id(m)?),
+        None => None,
+    };
+    parts.next().is_none().then_some((guild, channel, msg))
+}
+
 /// The open link waiting for the person's answer, and the "trust" tick.
 pub struct Leaving {
     url: String,
@@ -27,6 +54,27 @@ pub struct Leaving {
 }
 
 impl RustCord {
+    /// Open a Discord channel or message link here, as Discord's app does,
+    /// rather than in the browser. False if `url` isn't one.
+    pub fn open_in_app(&mut self, url: &str) -> bool {
+        let Some((guild, channel, msg)) = channel_link(url) else { return false };
+        if !self.store.can_open(channel) {
+            if guild.is_some_and(|g| self.store.guilds.contains_key(&g)) {
+                self.select_guild(guild);
+            }
+            self.toast(crate::i18n::tr("You don't have access to that channel."), true);
+            return true;
+        }
+        match msg {
+            Some(m) => self.jump_to(channel, m),
+            None => {
+                self.current_guild = self.store.channels.get(&channel).and_then(|c| c.guild_id);
+                self.select_channel(Some(channel));
+            }
+        }
+        true
+    }
+
     /// May `url` open without asking? Discord's sites and trusted ones may.
     pub fn link_trusted(&self, url: &str) -> bool {
         let Some(h) = host(url) else { return false };
@@ -120,5 +168,17 @@ mod tests {
         assert!(!under("discord.com.evil.example", "discord.com"));
         assert!(!under("notdiscord.com", "discord.com"));
         assert_eq!(host("not a url"), None);
+    }
+
+    #[test]
+    fn channel_and_message_links() {
+        assert_eq!(channel_link("https://discord.com/channels/1571586187674517614/1580635050712506521"), Some((Some(Id(1571586187674517614)), Id(1580635050712506521), None)));
+        assert_eq!(channel_link("https://canary.discord.com/channels/@me/5/6/"), Some((None, Id(5), Some(Id(6)))));
+        assert_eq!(channel_link("https://discordapp.com/channels/1/2/3"), Some((Some(Id(1)), Id(2), Some(Id(3)))));
+        // Discord's own pages under /channels stay web links.
+        assert_eq!(channel_link("https://discord.com/channels/@me"), None);
+        assert_eq!(channel_link("https://discord.com/channels/1/shop"), None);
+        assert_eq!(channel_link("https://discord.com/channels/1/2/3/4"), None);
+        assert_eq!(channel_link("https://discord.com.evil.example/channels/1/2"), None);
     }
 }

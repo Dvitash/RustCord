@@ -4436,11 +4436,14 @@ impl eframe::App for RustCord {
                 }
             }
         });
-        // A web link to somewhere that isn't Discord (or a site you trust)
-        // waits for "Leaving RustCord" first; the one just confirmed goes.
+        // A link to a Discord channel or message opens here. A web link to
+        // somewhere that isn't Discord (or a site you trust) waits for
+        // "Leaving RustCord" first; the one just confirmed goes.
         let pending = ctx.output_mut(|o| o.open_url.take());
         if let Some(u) = pending {
-            if self.allowed_link.take().is_some_and(|a| a == u.url) || self.link_trusted(&u.url) {
+            if self.open_in_app(&u.url) {
+                ctx.request_repaint();
+            } else if self.allowed_link.take().is_some_and(|a| a == u.url) || self.link_trusted(&u.url) {
                 // On Linux RustCord starts the browser itself, so that it gets
                 // the desktop's environment rather than the X11 one RustCord's
                 // window runs with (see `linux::prefer_x11`).
