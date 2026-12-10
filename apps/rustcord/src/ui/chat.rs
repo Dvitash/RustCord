@@ -1862,7 +1862,16 @@ impl RustCord {
                     if dated {
                         self.divider(ui, &day.map(|d| d.format("%-d %B %Y").to_string()).unwrap_or_default(), unread_here);
                     }
-                    self.message_row(ui, m, grouped, me, prev_toolbar, editing, actions);
+                    // Each message in its own child as wide as the list: a part wider
+                    // than the column (a wide embed, a long name row) is cut off at the
+                    // edge instead of widening the list, which pushed the text of every
+                    // message laid out after it off the right side.
+                    let column = ui.available_rect_before_wrap();
+                    let mut row = ui.new_child(egui::UiBuilder::new().id_salt(("message", m.id.0)).max_rect(column));
+                    self.message_row(&mut row, m, grouped, me, prev_toolbar, editing, actions);
+                    // (The list's cursor lands where the message's own ended.)
+                    let bottom = row.cursor().top() - ui.spacing().item_spacing.y;
+                    ui.advance_cursor_after_rect(Rect::from_min_max(column.min, pos2(column.right(), bottom.max(column.top()))));
                     if unread_here && !dated {
                         // Discord's NEW line sits in the gap above the group.
                         new_line(ui, start + 8.0);
@@ -2681,7 +2690,8 @@ impl RustCord {
         // (Compact: every message has its time and name, grouped or not.)
         let grouped = grouped && !compact;
         let full_w = ui.available_width();
-        let left = ui.max_rect().left();
+        // (Taken before the content: a part wider than the column widens max_rect.)
+        let (left, right) = (ui.max_rect().left(), ui.max_rect().right());
 
         let deleted_text = m.meta.deleted && m.meta.deleted_style == DeletedStyle::Text;
         let (color, forced) = if deleted_text {
@@ -2822,7 +2832,8 @@ impl RustCord {
                 ui.set_max_width((full_w - 72.0 - 24.0).max(100.0));
                 ui.spacing_mut().item_spacing.y = 3.0;
                 if !grouped && !system {
-                    ui.horizontal(|ui| {
+                    // (Wrapped: in a narrow column the time goes onto the next line.)
+                    ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing.x = 6.0;
                         // Their Nitro display-name font (Discord's chat shows the font
                         // with the role colour; the effects are for profiles).
@@ -2851,7 +2862,8 @@ impl RustCord {
                             }
                         }
                         ui.add_space(2.0);
-                        ui.label(RichText::new(format_timestamp(&m.timestamp)).font(crate::style::medium(12.0)).color(t.text_muted));
+                        // (Never split: it moves to the next line whole.)
+                        ui.add(Label::new(RichText::new(format_timestamp(&m.timestamp)).font(crate::style::medium(12.0)).color(t.text_muted)).extend());
                     });
                     // Discord's header line is 22 px: the text follows 2 px sooner.
                     ui.add_space(-2.0);
@@ -2875,7 +2887,7 @@ impl RustCord {
         }
 
         // Hover background, deleted overlay, hover time and toolbar.
-        let rect = Rect::from_min_max(pos2(left, top), pos2(ui.max_rect().right(), ui.cursor().top()));
+        let rect = Rect::from_min_max(pos2(left, top), pos2(right, ui.cursor().top()));
         // The toolbar sticks out above its message, so while the pointer is on
         // last frame's toolbar, its message keeps the hover.
         let pointer = ui.input(|i| i.pointer.hover_pos());
