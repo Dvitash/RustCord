@@ -3666,8 +3666,11 @@ impl RustCord {
                         }
                         if st.code && st.spoiler.is_none() {
                             // Discord's inline code: a rounded chip, 85% size,
-                            // broken at spaces onto the next line like Discord's
-                            // (each piece one measured widget, so rows wrap).
+                            // broken at spaces onto the next line like Discord's,
+                            // and inside a word longer than a whole row (a path or
+                            // URL), like its overflow-wrap: break-word. Each piece is
+                            // one measured widget, so rows wrap; an unbroken piece
+                            // wider than the column would widen every later message.
                             let mono = FontId::monospace((size * 0.85).round());
                             let width_of = |ui: &Ui, s: &str| ui.fonts(|f| f.layout_no_wrap(s.to_string(), mono.clone(), c).size().x) + 6.0;
                             let mut rest = text.as_str();
@@ -3691,7 +3694,12 @@ impl RustCord {
                                     let fitting = spaces.partition_point(|&i| width_of(ui, &rest[..i]) <= limit);
                                     fitting.checked_sub(1).map(|k| spaces[k])
                                 };
-                                let cut = fit_in(room).or_else(|| fit_in(full)).unwrap_or_else(|| rest.find(' ').filter(|&i| i > 0).unwrap_or(rest.len()));
+                                let cut = fit_in(room).or_else(|| fit_in(full)).unwrap_or_else(|| {
+                                    let word = rest.find(' ').filter(|&i| i > 0).unwrap_or(rest.len());
+                                    let ends: Vec<usize> = rest[..word].char_indices().skip(1).map(|(i, _)| i).chain([word]).collect();
+                                    let fitting = ends.partition_point(|&i| width_of(ui, &rest[..i]) <= full);
+                                    ends[fitting.saturating_sub(1)]
+                                });
                                 let galley = ui.fonts(|f| f.layout_no_wrap(rest[..cut].trim_end().to_string(), mono.clone(), c));
                                 // (Discord's chip makes a small-text line 1 px taller.)
                                 let chip_h = lh.map_or(galley.size().y + 2.0, |h| h + 1.0);
