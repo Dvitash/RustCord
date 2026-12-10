@@ -2057,6 +2057,23 @@ pub fn paint_status_dot(ui: &Ui, center: egui::Pos2, r: f32, status: &str, ring:
     }
 }
 
+/// Discord's status badge while that person types: the dot stretches left
+/// into a pill of the status colour holding three pulsing white dots.
+/// `center` and `r` are the plain dot's, so the pill ends where the dot did.
+pub fn paint_typing_status(ui: &Ui, center: egui::Pos2, r: f32, status: &str, ring: Color32) {
+    let p = ui.painter();
+    let pill = Rect::from_min_max(pos2(center.x - r * 3.9, center.y - r), pos2(center.x + r, center.y + r));
+    p.rect_filled(pill.expand(2.5), r + 2.5, ring);
+    p.rect_filled(pill, r, status_color(status));
+    // The dots pulse only while the window animates; at rest they stay lit.
+    let now = animating().then(|| ui.input(|i| i.time) as f32);
+    for k in 0..3 {
+        let lit = now.map_or(1.0, |now| ((now * 2.4 - k as f32 * 0.35).rem_euclid(1.4) / 1.4 * std::f32::consts::TAU).sin().max(0.0));
+        let c = pos2(pill.center().x + (k as f32 - 1.0) * r * 1.1, pill.center().y);
+        p.circle_filled(c, r * 0.32, Color32::WHITE.gamma_multiply(0.4 + 0.6 * lit));
+    }
+}
+
 fn active_platforms(client: &discord::model::ClientStatus) -> Vec<(u8, &'static str, &str)> {
     let mut out = Vec::new();
     for (kind, label, status) in [

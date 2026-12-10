@@ -1986,6 +1986,13 @@ impl Store {
         }
     }
 
+    /// How much longer `user` counts as typing in `channel`, or None when
+    /// they aren't typing there.
+    pub fn typing_left(&self, channel: Id, user: Id) -> Option<Duration> {
+        let t = self.typing.get(&channel)?.iter().find(|t| t.user == user)?;
+        TYPING_TIMEOUT.checked_sub(t.since.elapsed()).filter(|left| !left.is_zero())
+    }
+
     pub fn typing_names(&self, channel: Id) -> Vec<String> {
         self.typing
             .get(&channel)

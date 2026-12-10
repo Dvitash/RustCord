@@ -1882,7 +1882,18 @@ impl RustCord {
                 egui::Image::new(deco).paint_at(ui, av.expand(av.width() * 0.1));
             }
             if let Some(u) = recipient {
-                paint_status_dot(ui, av.right_bottom() - vec2(4.0, 4.0), 5.0, self.store.dot_status(u.id), if selected { t.bg_selected } else { t.bg_secondary });
+                let dot = av.right_bottom() - vec2(4.0, 4.0);
+                let ring = if selected { t.bg_selected } else { t.bg_secondary };
+                let status = self.store.dot_status(u.id);
+                // Discord: while they type in this DM, the dot becomes a pill
+                // of typing dots.
+                match self.store.typing_left(id, u.id) {
+                    Some(left) => {
+                        super::paint_typing_status(ui, dot, 5.0, status, ring);
+                        ui.ctx().request_repaint_after(if super::animating() { std::time::Duration::from_millis(50) } else { left });
+                    }
+                    None => paint_status_dot(ui, dot, 5.0, status, ring),
+                }
             }
             // Discord: 16 px medium at 52 px (12 past the avatar), white when
             // hovered, selected or unread.
