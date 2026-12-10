@@ -1,5 +1,6 @@
 //! egui rendering. Each submodule adds `impl RustCord` blocks.
 
+pub mod activity;
 mod call;
 mod chat;
 mod chat_placeholder;

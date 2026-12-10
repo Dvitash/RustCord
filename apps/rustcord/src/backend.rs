@@ -151,6 +151,9 @@ pub enum Command {
     /// A REST call answered whatever its status, as `Ok({"status", "body"})`
     /// (pages that read fields of an error, like the domain proof).
     ApiRaw { tag: String, method: reqwest::Method, path: String, body: Option<serde_json::Value> },
+    /// An activity's `AUTHENTICATE`: `/oauth2/@me` for its access token,
+    /// answered as `Event::Api` with the token added (what the SDK expects).
+    ActivityAuthenticate { tag: String, token: String },
     /// `Api` with an audit-log reason (`X-Audit-Log-Reason`, as Discord's
     /// client sends with kicks, bans and timeouts).
     ApiReason { tag: String, method: reqwest::Method, path: String, body: Option<serde_json::Value>, reason: String },
@@ -357,7 +360,7 @@ impl Emitter {
                 | "VOICE_STATE_UPDATE" | "VOICE_SERVER_UPDATE" | "CALL_CREATE" | "CALL_UPDATE" | "CALL_DELETE"
                 | "STREAM_CREATE" | "STREAM_SERVER_UPDATE" | "STREAM_UPDATE" | "STREAM_DELETE"
                 | "RELATIONSHIP_ADD" | "RELATIONSHIP_UPDATE"
-                | "RELATIONSHIP_REMOVE" | "INTERACTION_FAILURE" | "MESSAGE_POLL_VOTE_ADD" | "MESSAGE_POLL_VOTE_REMOVE" => Some(100),
+                | "RELATIONSHIP_REMOVE" | "INTERACTION_FAILURE" | "MESSAGE_POLL_VOTE_ADD" | "MESSAGE_POLL_VOTE_REMOVE" | "EMBEDDED_ACTIVITY_UPDATE_V2" => Some(100),
                 n if n.starts_with("MESSAGE_REACTION") => Some(100),
                 // PRESENCE_UPDATE, GUILD_MEMBER_UPDATE, SESSIONS_REPLACE,
                 // settings, role and emoji changes…
@@ -1433,6 +1436,16 @@ async fn run(mut rx: UnboundedReceiver<Command>, base: Emitter) {
             }
             Command::RegistryLookup(users) => {
                 tokio::spawn(crate::registry::ask(em.clone(), users));
+            }
+            Command::ActivityAuthenticate { tag, token } => {
+                let (http, em) = (http.clone(), em.clone());
+                tokio::spawn(async move {
+                    let result = http.oauth2_me(&token).await.map_err(|e| format!("{e:#}")).map(|mut v| {
+                        v["access_token"] = serde_json::Value::String(token);
+                        v
+                    });
+                    em.emit(Event::Api { tag, result });
+                });
             }
             Command::Api { tag, method, path, body } => {
                 let (http, em) = (http.clone(), em.clone());

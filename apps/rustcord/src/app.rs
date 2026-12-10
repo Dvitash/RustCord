@@ -246,6 +246,8 @@ pub struct RustCord {
     pub video_channel: Option<Id>,
     /// A provider's player (YouTube, Spotify…) open over an embed.
     pub embed_view: Option<crate::embed_view::EmbedView>,
+    /// The activity you're in (Wordle…), playing over the window.
+    pub activity: Option<crate::ui::activity::ActivityPanel>,
     /// Where the last frame drew the playing embed's box (and the chat's
     /// visible area): the webview is moved there once that frame is shown.
     pub pending_place: Option<(crate::embed_view::Key, egui::Rect, egui::Rect)>,
@@ -695,6 +697,7 @@ impl RustCord {
             video_player: None,
             video_channel: None,
             embed_view: None,
+            activity: None,
             pending_place: None,
             embed_request: None,
             suppress_armed: None,
@@ -1310,6 +1313,7 @@ impl RustCord {
         self.video_player = None;
         self.video_channel = None;
         self.embed_view = None;
+        self.activity = None;
         self.embed_request = None;
         self.pending_place = None;
         self.quest_video = None;
@@ -1721,6 +1725,10 @@ impl RustCord {
                     self.interaction_done(&tag["interact:".len()..], false);
                 }
             }
+            Event::Api { tag, result } if tag.starts_with("activity:") => {
+                self.api_pending.remove(&tag);
+                self.activity_api(&tag, result);
+            }
             Event::Api { tag, result } => {
                 self.api_pending.remove(&tag);
                 let settings = tag == "us:settings";
@@ -1892,7 +1900,11 @@ impl RustCord {
             "GUILD_STICKERS_UPDATE" => self.store.guild_stickers_update(&d),
             // A command or button you used got no answer in time.
             "INTERACTION_FAILURE" => {
-                if !self.interaction_done(d["nonce"].as_str().unwrap_or(""), false) {
+                let launch = d["reason_code"].as_u64().and_then(crate::activity::launch_failure);
+                if let Some(why) = launch {
+                    self.interaction_done(d["nonce"].as_str().unwrap_or(""), false);
+                    self.toast(crate::i18n::tr(why), true);
+                } else if !self.interaction_done(d["nonce"].as_str().unwrap_or(""), false) {
                     self.toast(crate::i18n::tr("The application did not respond."), true);
                 }
             }
@@ -1902,6 +1914,8 @@ impl RustCord {
             "INTERACTION_CREATE" => log::debug!("interaction accepted"),
             // An app answered a button or command with a form to fill in.
             "INTERACTION_MODAL_CREATE" => self.open_bot_modal(&d),
+            // An activity you're in started, changed or ended.
+            "EMBEDDED_ACTIVITY_UPDATE_V2" => self.activity_update(&d),
             "MESSAGE_POLL_VOTE_ADD" => self.store.poll_vote_event(true, &d),
             "MESSAGE_POLL_VOTE_REMOVE" => self.store.poll_vote_event(false, &d),
             "MESSAGE_REACTION_ADD_MANY" | "MESSAGE_POLL_VOTE_ADD_MANY" => self.store.add_many(name, &d),
@@ -4257,7 +4271,7 @@ impl eframe::App for RustCord {
         }
         #[cfg(target_os = "linux")]
         {
-            let web_page_open = self.login_view.is_some() || self.retired_login_view.is_some() || self.captcha.as_ref().is_some_and(|c| c.view.is_some()) || self.embed_view.is_some();
+            let web_page_open = self.login_view.is_some() || self.retired_login_view.is_some() || self.captcha.as_ref().is_some_and(|c| c.view.is_some()) || self.embed_view.is_some() || self.activity.is_some();
             crate::linux::pump(ctx, web_page_open);
             // RustCord was launched again: that one replaces this one.
             if crate::linux::quit_asked() {
@@ -4340,6 +4354,7 @@ impl eframe::App for RustCord {
         self.manage_login_view(frame);
         self.manage_captcha(ctx, frame);
         self.manage_players(ctx, frame);
+        self.manage_activity(ctx, frame);
         self.settings_window(ctx);
         self.keyboard_combos_ui(ctx);
         self.request_log_ui(ctx);

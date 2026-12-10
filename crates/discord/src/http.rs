@@ -505,6 +505,18 @@ impl Http {
         &self.plain
     }
 
+    /// Who an app's OAuth2 access token belongs to (`/oauth2/@me`: the user,
+    /// the app, the scopes and expiry): the token goes as the app's bearer
+    /// token, so not with the account's own headers.
+    pub async fn oauth2_me(&self, access_token: &str) -> Result<Value> {
+        let resp = self.plain.get(format!("{API_BASE}/oauth2/@me")).bearer_auth(access_token).timeout(Duration::from_secs(30)).send().await.map_err(|e| anyhow!("{}", net_error(e)))?;
+        let status = resp.status();
+        if !status.is_success() {
+            return Err(anyhow!("Discord refused the app's token ({status})"));
+        }
+        Ok(resp.json().await?)
+    }
+
     /// A request to Discord's API, with the headers a browser adds for it.
     fn discord_request(&self, method: Method, url: &str) -> reqwest::RequestBuilder {
         let origin = sends_origin(&method);

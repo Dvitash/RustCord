@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod activity;
+mod activity_view;
 mod accounts;
 mod app;
 mod cache;

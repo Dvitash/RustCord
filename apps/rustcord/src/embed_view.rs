@@ -62,7 +62,7 @@ pub struct EmbedView {
     placed: Option<([i32; 4], Option<[i32; 4]>)>,
 }
 
-fn esc(s: &str) -> String {
+pub fn esc(s: &str) -> String {
     s.replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
