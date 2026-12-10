@@ -80,6 +80,9 @@ futures-util = "0.3"
 # The embedded web pages are WebKitGTK views there: GTK is started and pumped
 # by src/linux.rs. The version wry 0.57 uses.
 gtk = "0.18"
+# The embed player's page is loaded with an https base address
+# (src/embed_view.rs): the version wry 0.57 uses.
+webkit2gtk = "2.0"
 # The window's X connection and winit's Xlib error hook (src/linux.rs): the
 # versions eframe 0.29 uses.
 winit = { version = "0.30", default-features = false, features = ["x11", "rwh_06"] }

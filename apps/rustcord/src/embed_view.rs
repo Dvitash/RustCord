@@ -12,15 +12,19 @@
 
 use discord::model::Id;
 use eframe::egui;
+#[cfg(not(target_os = "linux"))]
 use std::borrow::Cow;
 use std::sync::mpsc::{sync_channel, Receiver};
+#[cfg(not(target_os = "linux"))]
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use wry::dpi::{PhysicalPosition, PhysicalSize};
 use wry::raw_window_handle::HasWindowHandle;
 use wry::{WebContext, WebView, WebViewBuilder};
 
-/// The wrapper page's origin (wry serves `rustcord://localhost` there).
+/// The wrapper page's address: WebView2 serves the `rustcord` protocol there
+/// (`with_https_scheme`), and on Linux the page is loaded with it as its base
+/// address (`load`).
 const ORIGIN: &str = "https://rustcord.localhost";
 /// The iframe's host page, as Twitch wants it named (`parent=`).
 pub const PARENT_HOST: &str = "rustcord.localhost";
@@ -43,6 +47,7 @@ pub struct EmbedView {
     _context: Box<WebContext>,
     /// The page the `rustcord` protocol serves: swapped for every player, so
     /// one webview is reused instead of building a new one per play.
+    #[cfg(not(target_os = "linux"))]
     html: Arc<Mutex<String>>,
     /// Page loads so far (each gets its own address, so none is cached).
     loads: u32,
@@ -117,22 +122,11 @@ impl EmbedView {
         crate::linux::web_pages_available()?;
         let (send, events) = sync_channel(8);
         let send_popup = send.clone();
-        let html = Arc::new(Mutex::new(html));
-        let served = html.clone();
         // Its own profile folder: players keep their cookies (a Spotify or
         // YouTube sign-in) apart from everything else.
         let dir = crate::paths::cache_dir().map(|d| d.join("embed-player"));
         let mut context = Box::new(WebContext::new(dir));
         let builder = WebViewBuilder::new_with_web_context(&mut context)
-            .with_custom_protocol("rustcord".into(), move |_, _| {
-                let body = served.lock().unwrap_or_else(|e| e.into_inner()).clone().into_bytes();
-                wry::http::Response::builder()
-                    .header("Content-Type", "text/html; charset=utf-8")
-                    .header("Cache-Control", "no-store")
-                    .body(Cow::Owned(body))
-                    .unwrap_or_else(|_| wry::http::Response::new(Cow::Borrowed(&b""[..])))
-            })
-            .with_url("rustcord://localhost/")
             .with_autoplay(true)
             .with_devtools(false)
             // Shown by `place`. It may be made on a mere hover, which mustn't
@@ -140,8 +134,6 @@ impl EmbedView {
             .with_visible(false)
             .with_focused(false)
             .with_background_color((bg.r(), bg.g(), bg.b(), 255))
-            // Only the wrapper page may be the top-level document.
-            .with_navigation_handler(|url| is_wrapper(&url) || url == "about:blank")
             .with_new_window_req_handler(move |url, _| {
                 if is_web(&url) {
                     let _ = send_popup.try_send(Event::Open(url));
@@ -160,13 +152,52 @@ impl EmbedView {
                 }
             })
             .with_bounds(wry::Rect { position: PhysicalPosition::new(b[0], b[1]).into(), size: PhysicalSize::new(b[2].max(1) as u32, b[3].max(1) as u32).into() });
+        #[cfg(not(target_os = "linux"))]
+        let html = Arc::new(Mutex::new(html));
+        #[cfg(not(target_os = "linux"))]
+        let builder = {
+            let served = html.clone();
+            builder
+                .with_custom_protocol("rustcord".into(), move |_, _| {
+                    let body = served.lock().unwrap_or_else(|e| e.into_inner()).clone().into_bytes();
+                    wry::http::Response::builder()
+                        .header("Content-Type", "text/html; charset=utf-8")
+                        .header("Cache-Control", "no-store")
+                        .body(Cow::Owned(body))
+                        .unwrap_or_else(|_| wry::http::Response::new(Cow::Borrowed(&b""[..])))
+                })
+                .with_url("rustcord://localhost/")
+        };
+        // Only the wrapper page may be the top-level document. WebKitGTK asks
+        // this for the iframe's navigations too (wry can't tell the frames
+        // apart), so there it would refuse every player and leave the box
+        // black; the iframe's sandbox (no `allow-top-navigation`) keeps the
+        // top level locked there instead.
+        #[cfg(not(target_os = "linux"))]
+        let builder = builder.with_navigation_handler(|url| is_wrapper(&url) || url == "about:blank");
         #[cfg(windows)]
         let builder = {
             use wry::WebViewBuilderExtWindows;
             builder.with_https_scheme(true)
         };
         let view = builder.build_as_child(parent).map_err(|e| crate::i18n::trf("Couldn't open the player: {e}", &[("e", &e)]))?;
-        Ok(Self { view, _context: context, html, loads: 0, playing: None, idle_since: Instant::now(), events, fullscreen: false, visible: false, placed: None })
+        #[allow(unused_mut)]
+        let mut v = Self {
+            view,
+            _context: context,
+            #[cfg(not(target_os = "linux"))]
+            html,
+            loads: 0,
+            playing: None,
+            idle_since: Instant::now(),
+            events,
+            fullscreen: false,
+            visible: false,
+            placed: None,
+        };
+        #[cfg(target_os = "linux")]
+        v.load(html);
+        Ok(v)
     }
 
     /// A hidden webview on the blank page, made ahead of a likely click.
@@ -211,10 +242,24 @@ impl EmbedView {
     }
 
     fn load(&mut self, html: String) {
-        *self.html.lock().unwrap_or_else(|e| e.into_inner()) = html;
         self.loads += 1;
         self.fullscreen = false;
-        let _ = self.view.load_url(&format!("{ORIGIN}/?n={}", self.loads));
+        let url = format!("{ORIGIN}/?n={}", self.loads);
+        // WebKitGTK serves the `rustcord` protocol only under that scheme,
+        // whose pages send no Referer, and YouTube's player refuses to play
+        // without one (error 153). The page is loaded straight from memory
+        // with the https address as its own instead.
+        #[cfg(target_os = "linux")]
+        {
+            use webkit2gtk::WebViewExt;
+            use wry::WebViewExtUnix;
+            self.view.webview().load_html(&html, Some(&url));
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            *self.html.lock().unwrap_or_else(|e| e.into_inner()) = html;
+            let _ = self.view.load_url(&url);
+        }
     }
 
     /// What the player reported since last frame.
@@ -259,17 +304,26 @@ impl EmbedView {
         if self.placed.map(|p| p.1) != Some(region) {
             self.set_region(region);
         }
-        if self.placed.map(|p| p.0) != Some(bounds) {
-            let _ = self.view.set_bounds(wry::Rect {
-                position: PhysicalPosition::new(bounds[0], bounds[1]).into(),
-                size: PhysicalSize::new(bounds[2].max(1) as u32, bounds[3].max(1) as u32).into(),
-            });
+        let bounds_changed = self.placed.map(|p| p.0) != Some(bounds);
+        if bounds_changed {
+            self.set_bounds(bounds);
         }
         self.placed = Some((bounds, region));
         if !self.visible {
             self.visible = true;
             let _ = self.view.set_visible(true);
+            // A hidden GTK window drops the size it is given, so a kept
+            // webview would keep the size it was made with: size it again
+            // now it shows.
+            #[cfg(target_os = "linux")]
+            if bounds_changed {
+                self.set_bounds(bounds);
+            }
         }
+    }
+
+    fn set_bounds(&self, b: [i32; 4]) {
+        let _ = self.view.set_bounds(wry::Rect { position: PhysicalPosition::new(b[0], b[1]).into(), size: PhysicalSize::new(b[2].max(1) as u32, b[3].max(1) as u32).into() });
     }
 
     /// Show only `region` (left, top, right, bottom in the webview's own
