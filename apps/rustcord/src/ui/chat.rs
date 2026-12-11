@@ -3181,6 +3181,22 @@ impl RustCord {
                 self.render_markdown(ui, m, &m.content, color, forced, actions);
                 edited_shown = m.edited_timestamp.is_some() && !self.edited_suffix.take();
             }
+            // A deferred slash-command reply (flag LOADING) is empty until the
+            // app answers: Discord shows "App is thinking…" in its place.
+            if m.flags & (1 << 7) != 0 && m.content.is_empty() && m.embeds.is_empty() {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    let name = self.author_name(m);
+                    ui.label(RichText::new(crate::i18n::trf("{name} is thinking…", &[("name", &name)])).size(text_px()).color(t.text_muted));
+                });
+            }
+            // Ephemeral replies (flag 64) say who can see them, as on Discord.
+            if m.flags & (1 << 6) != 0 {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    ui.label(RichText::new(crate::i18n::tr("Only you can see this")).size(12.0).color(t.text_muted));
+                });
+            }
 
             // Forwarded message: "Forwarded" header, then the snapshot in a quote box.
             if m.is_forward() {
