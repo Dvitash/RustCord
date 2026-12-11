@@ -104,6 +104,38 @@ fn message_scroll_area(ch: Id, follow_bottom: bool) -> ScrollArea {
         .auto_shrink([false, false])
 }
 
+// egui consumes the whole wheel delta even if only part fits above the viewport.
+// Save the excess until the next history page moves the viewport away from zero.
+fn carry_history_scroll(ui: &Ui, ch: Id, viewport: Rect, active: bool, has_more: bool) {
+    let id = egui::Id::new(("history_scroll", ch.0));
+    let pending = ui.data_mut(|d| d.remove_temp::<(f32, f64)>(id));
+    if !active {
+        return;
+    }
+    let (wheel, raw, now, dt) = ui.input(|i| (i.smooth_scroll_delta.y, i.raw_scroll_delta.y, i.time, i.stable_dt));
+    if wheel < 0.0 || raw < 0.0 {
+        return;
+    }
+
+    let (mut remaining, mut last_input) = pending.filter(|&(_, at)| now - at < 4.0).unwrap_or_default();
+    let room = viewport.top().max(0.0);
+    if wheel > room && has_more {
+        // Bound the catch-up after a long wait for Discord.
+        remaining = (remaining + (wheel - room)).min(3.0 * viewport.height());
+        last_input = now;
+        ui.input_mut(|i| i.smooth_scroll_delta.y = room);
+    } else if remaining > 0.0 && room > wheel {
+        let fraction = egui::emath::exponential_smooth_factor(0.9, 0.1, dt.min(0.1));
+        let step = (remaining * fraction).max(1.0).min(remaining).min(room - wheel);
+        ui.input_mut(|i| i.smooth_scroll_delta.y += step);
+        remaining -= step;
+        ui.ctx().request_repaint();
+    }
+    if remaining > 0.0 && (has_more || room > wheel) {
+        ui.data_mut(|d| d.insert_temp(id, (remaining, last_input)));
+    }
+}
+
 /// Body text size (Discord uses 16px).
 /// The chat text size (Discord's 16 px unless changed in Accessibility).
 fn text_px() -> f32 {
@@ -1694,8 +1726,8 @@ impl RustCord {
         // (faint, only over a client theme) and a thumb that shows while the
         // pointer is over the chat. The style is put back for the messages.
         let list_style = ui.style().clone();
+        let hovered = ui.rect_contains_pointer(list_rect);
         {
-            let hovered = ui.rect_contains_pointer(ui.max_rect());
             let thumb = t.scrollbar_thumb();
             let style = ui.style_mut();
             style.spacing.scroll = egui::style::ScrollStyle { bar_width: 8.0, handle_min_length: 40.0, bar_inner_margin: 4.0, bar_outer_margin: 4.0, ..egui::style::ScrollStyle::solid() };
@@ -1763,7 +1795,7 @@ impl RustCord {
                         ui.ctx().request_repaint_after(std::time::Duration::from_millis(33));
                     }
                     ui.add_space(16.0);
-                    if !cm.loading && cm.error.is_none() && viewport.top() < placeholder.height + 600.0 {
+                    if !cm.loading && cm.error.is_none() && viewport.top() < placeholder.height + (2.0 * viewport.height()).max(600.0) {
                         actions.push(UiAction::LoadOlder(ch));
                     }
                 } else if cm.loaded && channel.kind == channel_kind::DM {
@@ -1955,6 +1987,9 @@ impl RustCord {
                 if shift.abs() > 0.5 && !at_bottom && jump.is_none() && restoring.is_none() {
                     keep_place = shift;
                 }
+                let scrolling = hovered && cm.loaded && cm.error.is_none() && !jump_pending && restoring.is_none();
+                // The last page can clear has_more one pass before keep_place takes effect.
+                carry_history_scroll(ui, ch, viewport, scrolling, cm.has_more || keep_place > 0.0);
                 if let Some(a) = new_anchor {
                     ui.data_mut(|d| d.insert_temp(anchor_id, a));
                 }
@@ -5019,6 +5054,50 @@ mod tests {
         assert_eq!(over_limit(&"a".repeat(2001), Some(3)), Some((2001, 2000)));
         // Counted as JavaScript counts: 1,001 emoji are 2,002 units.
         assert_eq!(over_limit(&"😀".repeat(1001), None), Some((2002, 2000)));
+    }
+
+    #[test]
+    fn fast_scroll_crosses_a_delayed_history_page_unless_cancelled() {
+        for (interrupt, expected) in [("none", 700.0), ("reverse", 1020.0), ("leave", 1000.0), ("timeout", 1000.0)] {
+            let ctx = egui::Context::default();
+            let mut offset = 0.0;
+            for frame in 0..40 {
+                let mut time = frame as f64 / 60.0;
+                if interrupt == "timeout" && frame >= 5 {
+                    time += 5.0;
+                }
+                let input = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(500.0, 300.0))),
+                    events: vec![egui::Event::PointerMoved(pos2(100.0, 100.0))],
+                    time: Some(time),
+                    ..Default::default()
+                };
+                let _ = ctx.run(input, |ctx| {
+                    CentralPanel::default().show(ctx, |ui| {
+                        // The first delta overshoots by 100, the second arrives at zero.
+                        let wheel = match frame {
+                            2 | 3 => 200.0,
+                            4 if interrupt == "reverse" => -20.0,
+                            _ => 0.0,
+                        };
+                        ui.input_mut(|i| i.smooth_scroll_delta.y = wheel);
+                        let mut area = message_scroll_area(Id(1), false);
+                        if frame == 0 {
+                            area = area.vertical_scroll_offset(100.0);
+                        } else if frame == 5 {
+                            area = area.vertical_scroll_offset(offset + 1000.0);
+                        }
+                        let list = area.show_viewport(ui, |ui, viewport| {
+                            ui.add_space(if frame < 5 { 2000.0 } else { 3000.0 });
+                            let active = frame != 4 || interrupt != "leave";
+                            carry_history_scroll(ui, Id(1), viewport, active, frame < 5);
+                        });
+                        offset = list.state.offset.y;
+                    });
+                });
+            }
+            assert!((offset - expected).abs() < 0.1, "{interrupt}: {offset}");
+        }
     }
 
     #[test]
