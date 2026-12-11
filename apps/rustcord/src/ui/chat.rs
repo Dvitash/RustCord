@@ -4311,7 +4311,7 @@ impl RustCord {
         }
         let send = send || send_clicked;
         if send && self.compose.command.as_ref().is_some_and(|d| d.channel == ch) {
-            self.submit_command(ch);
+            self.submit_command(ch, &mut draft);
         } else if send {
             let text = draft.trim().to_string();
             // Over Discord's limit the message isn't sent and stays in the box.

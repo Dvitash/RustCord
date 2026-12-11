@@ -215,6 +215,9 @@ pub struct CommandDraft {
     pub path: Vec<String>,
     /// Option name → typed value.
     pub values: Vec<(String, String)>,
+    /// Put the caret in the first text option on the next frame, so you
+    /// keep typing into it as in Discord's own composer.
+    pub focus: bool,
 }
 
 pub struct EmojiPicker {

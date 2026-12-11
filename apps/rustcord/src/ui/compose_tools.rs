@@ -458,6 +458,37 @@ fn option_defs(cmd: &Value, path: &[String]) -> Vec<Value> {
     opts.into_iter().filter(|o| !matches!(o["type"].as_u64(), Some(1 | 2))).collect()
 }
 
+/// The option your typing goes into: the first empty required text option,
+/// else the first text option (Discord's composer starts there too).
+fn typing_option(defs: &[Value], values: &[(String, String)]) -> Option<String> {
+    let text = |o: &&Value| o["type"].as_u64().unwrap_or(3) == 3 && o["choices"].is_null();
+    let empty = |o: &&Value| values.iter().all(|(n, v)| o["name"].as_str() != Some(n) || v.is_empty());
+    defs.iter()
+        .filter(text)
+        .find(|o| o["required"].as_bool().unwrap_or(false) && empty(o))
+        .or_else(|| defs.iter().find(text))
+        .and_then(|o| o["name"].as_str().map(str::to_string))
+}
+
+/// Text typed into the message box while a command is open goes into its
+/// text option, as it does in Discord.
+fn absorb_typed(d: &mut CommandDraft, typed: &str) {
+    let typed = typed.trim();
+    if typed.is_empty() {
+        return;
+    }
+    let defs = option_defs(&d.cmd, &d.path);
+    let Some(name) = typing_option(&defs, &d.values) else { return };
+    match d.values.iter_mut().find(|(n, _)| *n == name) {
+        Some((_, v)) if v.is_empty() => *v = typed.to_string(),
+        Some((_, v)) => {
+            v.push(' ');
+            v.push_str(typed);
+        }
+        None => d.values.push((name, typed.to_string())),
+    }
+}
+
 impl RustCord {
     // ---- "+" menu -----------------------------------------------------------
 
@@ -1158,13 +1189,11 @@ impl RustCord {
                 self.backend.send(crate::backend::Command::SpotifyPlaylists);
             }
         }
-        let open = self.slash_listing(&draft);
-        if !open || self.compose.apps_dismissed.as_ref().is_some_and(|(c, d)| *c == ch && *d == draft) {
+        if !draft.starts_with('/') || draft.contains('\n') {
             self.compose.apps_nav = 0;
             self.compose.apps_pick = false;
             return;
         }
-        let t = self.theme.clone();
         let guild = self.store.channels.get(&ch).and_then(|c| c.guild_id);
         let tags: Vec<(String, String)> = match guild {
             Some(g) => vec![(format!("apps:g:{g}"), format!("/guilds/{g}/application-command-index"))],
@@ -1188,11 +1217,34 @@ impl RustCord {
                         }
                     }
                 }
+                // A DM with no bot in it has no channel command index (404);
+                // Discord shows your installed apps' commands there anyway.
+                Some(Err(e)) if tag.starts_with("apps:c:") && e.contains("404") => {}
                 Some(Err(e)) => error = Some(e.clone()),
                 None => loading = true,
             }
         }
         entries.extend(builtin_commands());
+        // "/name " followed by a space opens that command with the rest of
+        // the line as its first option, as Discord's composer does.
+        if let Some((word, rest)) = draft[1..].split_once(char::is_whitespace) {
+            let label = format!("/{}", word.to_lowercase());
+            let hit = entries.iter().find(|e| e.label().to_lowercase() == label && !e.cmd["connection"].is_string());
+            if let Some(e) = hit {
+                let mut d = CommandDraft { channel: ch, cmd: e.cmd.clone(), app_name: e.app.clone(), path: e.path.clone(), values: Vec::new(), focus: true };
+                absorb_typed(&mut d, rest);
+                self.drafts.insert(ch, String::new());
+                self.compose.apps_sel = 0;
+                self.compose.command = Some(d);
+                return;
+            }
+        }
+        if !self.slash_listing(&draft) || self.compose.apps_dismissed.as_ref().is_some_and(|(c, d)| *c == ch && *d == draft) {
+            self.compose.apps_nav = 0;
+            self.compose.apps_pick = false;
+            return;
+        }
+        let t = self.theme.clone();
         let q = draft.trim_start_matches('/').to_lowercase();
         let filter_id = egui::Id::new("apps_filter");
         let mut app_filter: Option<String> = ctx.data(|d| d.get_temp(filter_id)).flatten();
@@ -1344,15 +1396,18 @@ impl RustCord {
         } else if let Some((cmd, app_name, path)) = chosen {
             self.drafts.insert(ch, String::new());
             self.compose.apps_sel = 0;
-            self.compose.command = Some(CommandDraft { channel: ch, cmd, app_name, path, values: Vec::new() });
+            self.compose.command = Some(CommandDraft { channel: ch, cmd, app_name, path, values: Vec::new(), focus: true });
         } else if ctx.input(|i| i.key_pressed(Key::Escape)) {
             self.compose.apps_dismissed = Some((ch, draft));
         }
     }
 
-    /// Enter in the composer while a command is filled in.
-    pub(super) fn submit_command(&mut self, ch: Id) {
-        let Some(d) = self.compose.command.take().filter(|d| d.channel == ch) else { return };
+    /// Enter in the composer while a command is filled in. Anything typed in
+    /// the message box goes into the command's text option first.
+    pub(super) fn submit_command(&mut self, ch: Id, typed: &mut String) {
+        let Some(mut d) = self.compose.command.take().filter(|d| d.channel == ch) else { return };
+        absorb_typed(&mut d, typed);
+        typed.clear();
         match self.run_command(&d) {
             Ok(()) => {}
             Err(e) => {
@@ -1369,6 +1424,7 @@ impl RustCord {
         let t = self.theme.clone();
         let guild = self.store.channels.get(&ch).and_then(|c| c.guild_id);
         let defs = option_defs(&d.cmd, &d.path);
+        let focus_on = if std::mem::take(&mut d.focus) { typing_option(&defs, &d.values) } else { None };
         let mut run = false;
         let mut cancel = false;
         let channels: Vec<(String, String)> = guild
@@ -1462,6 +1518,14 @@ impl RustCord {
                                     .hint_text(RichText::new(hint).color(t.text_muted))
                                     .font(FontId::proportional(14.0)),
                             );
+                            if focus_on.as_deref() == Some(name.as_str()) {
+                                r.request_focus();
+                                if let Some(mut st) = TextEdit::load_state(ui.ctx(), r.id) {
+                                    let end = egui::text::CCursor::new(value.chars().count());
+                                    st.cursor.set_char_range(Some(egui::text::CCursorRange::one(end)));
+                                    st.store(ui.ctx(), r.id);
+                                }
+                            }
                             if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
                                 run = true;
                             }
@@ -1613,6 +1677,22 @@ mod tests {
 
     fn labels(list: &[CommandEntry], q: &str) -> Vec<String> {
         list.iter().filter(|e| entry_matches(e, q)).map(|e| e.label()).collect()
+    }
+
+    #[test]
+    fn typing_fills_the_text_option_like_discord() {
+        let cmd = json!({ "name": "herb", "options": [
+            { "name": "prompt", "type": 3, "required": true },
+            { "name": "private", "type": 5 },
+        ]});
+        let mut d = CommandDraft { channel: Id(1), cmd, app_name: "Herb".into(), path: vec![], values: vec![], focus: true };
+        // What was typed in the message box after "/herb " and on Enter.
+        absorb_typed(&mut d, " do that ");
+        assert_eq!(d.values, [("prompt".to_string(), "do that".to_string())]);
+        absorb_typed(&mut d, "now");
+        assert_eq!(d.values, [("prompt".to_string(), "do that now".to_string())]);
+        absorb_typed(&mut d, "  ");
+        assert_eq!(d.values[0].1, "do that now");
     }
 
     #[test]
