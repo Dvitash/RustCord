@@ -13,6 +13,8 @@ chrono = "0.4"
 # The PC's time zone for the client identity (already in the graph through chrono).
 iana-time-zone = "0.1"
 directories = "5"
+# Same engine and snapshot format as discord-predict-host.
+omp-predict = { git = "https://github.com/can1357/oh-my-pi", rev = "79f8e4dc7fa2896ad049674eb65e46fb9105832a" }
 eframe = "0.29"
 egui_extras = { version = "0.29", features = ["image", "file", "gif", "svg", "datepicker"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }

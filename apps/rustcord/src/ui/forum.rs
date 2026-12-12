@@ -908,17 +908,19 @@ impl RustCord {
                             ui.add_space(8.0);
                             ui.painter().hline(ui.max_rect().x_range(), ui.cursor().top(), Stroke::new(1.0_f32, t.border_subtle));
                             Frame::none().inner_margin(Margin { left: 12.0, right: 12.0, top: 12.0, bottom: 4.0 }).show(ui, |ui| {
-                                ui.add(
-                                    TextEdit::multiline(&mut draft.message)
-                                        .id(egui::Id::new("forum_message"))
-                                        .frame(false)
-                                        .desired_rows(4)
-                                        .desired_width(ui.available_width())
-                                        .hint_text(RichText::new(crate::i18n::tr("Enter a message…")).color(t.text_muted))
-                                        .font(FontId::proportional(16.0))
-                                        .text_color(t.text_normal)
-                                        .char_limit(2000),
-                                );
+                                let id = egui::Id::new("forum_message");
+                                self.prediction.input(ui, id, &draft.message);
+                                let out = TextEdit::multiline(&mut draft.message)
+                                    .id(id)
+                                    .frame(false)
+                                    .desired_rows(4)
+                                    .desired_width(ui.available_width())
+                                    .hint_text(RichText::new(crate::i18n::tr("Enter a message…")).color(t.text_muted))
+                                    .font(FontId::proportional(16.0))
+                                    .text_color(t.text_normal)
+                                    .char_limit(2000)
+                                    .show(ui);
+                                self.prediction.paint(ui, &out, 16.0, t.text_muted, false);
                                 let usable: Vec<&ForumTag> = channel.available_tags.iter().filter(|g| can_moderate || !g.moderated).collect();
                                 if !usable.is_empty() {
                                     ui.add_space(12.0);

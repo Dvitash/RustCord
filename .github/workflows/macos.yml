@@ -43,9 +43,8 @@ jobs:
           HOMEBREW_NO_INSTALL_CLEANUP: "1"
         run: brew install nasm
 
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target }}
+      - name: Install the pinned Rust toolchain and target
+        run: rustup target add ${{ matrix.target }}
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -72,7 +71,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Install the pinned Rust toolchain
+        run: rustup show active-toolchain
 
       - uses: Swatinem/rust-cache@v2
 

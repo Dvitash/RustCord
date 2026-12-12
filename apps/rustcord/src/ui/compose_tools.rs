@@ -1106,21 +1106,22 @@ impl RustCord {
             }
             ui.add_space(20.0);
             let id = egui::Id::new("new_thread_message");
+            self.prediction.input(ui, id, &d.message);
             let enter = ui.memory(|m| m.has_focus(id)) && ui.input_mut(|i| !i.modifiers.shift && i.consume_key(egui::Modifiers::NONE, Key::Enter));
             Frame::none().fill(t.input_bg).rounding(8.0).stroke(Stroke::new(1.0_f32, t.border_subtle)).inner_margin(Margin::symmetric(12.0, 11.0)).show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    let r = ui.add(
-                        TextEdit::multiline(&mut d.message)
-                            .id(id)
-                            .frame(false)
-                            .desired_rows(1)
-                            .desired_width(ui.available_width() - 30.0)
-                            .hint_text(RichText::new(if busy { crate::i18n::tr("Creating thread…") } else { crate::i18n::tr("Enter a message to start the conversation!") }).color(t.text_muted))
-                            .font(FontId::proportional(15.0))
-                            .text_color(t.text_normal),
-                    );
+                    let out = TextEdit::multiline(&mut d.message)
+                        .id(id)
+                        .frame(false)
+                        .desired_rows(1)
+                        .desired_width(ui.available_width() - 30.0)
+                        .hint_text(RichText::new(if busy { crate::i18n::tr("Creating thread…") } else { crate::i18n::tr("Enter a message to start the conversation!") }).color(t.text_muted))
+                        .font(FontId::proportional(15.0))
+                        .text_color(t.text_normal)
+                        .show(ui);
+                    self.prediction.paint(ui, &out, 15.0, t.text_muted, false);
                     if !busy && ui.memory(|m| m.focused().is_none()) {
-                        r.request_focus();
+                        out.response.request_focus();
                     }
                     ui.label(RichText::new(icon::EMOJI).font(icon_font(20.0)).color(t.interactive_normal));
                 });

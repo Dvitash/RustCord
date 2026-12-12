@@ -229,6 +229,7 @@ pub struct RustCord {
     pub full_profile: Option<crate::features::FullProfile>,
     /// The composer's "+" menu tools, sticker picker and app launcher.
     pub compose: crate::features::ComposeTools,
+    pub prediction: crate::prediction::Prediction,
     /// Channel or category being dragged in the channel list.
     pub channel_drag: Option<Id>,
     /// Server or folder being dragged on the server rail.
@@ -688,6 +689,7 @@ impl RustCord {
             profile: None,
             full_profile: None,
             compose: Default::default(),
+            prediction: crate::prediction::Prediction::new(cc.egui_ctx.clone(), crate::paths::prediction_dir(demo)),
             channel_drag: None,
             rail_drag: None,
             autoscroll: Default::default(),
@@ -2002,6 +2004,13 @@ impl RustCord {
                     c.last_message_id = Some(msg.id);
                 }
                 self.store.typing_stop(channel, author);
+                // Learn once, when Discord replaces our pending copy. Never train
+                // on received messages, unsent drafts or a failed send.
+                if Some(author) == self.store.me_id() {
+                    if let Some(pending) = msg.nonce.as_ref().and_then(Id::from_value).and_then(|id| self.store.message(channel, id)).filter(|m| m.meta.pending) {
+                        self.prediction.observe(&pending.content);
+                    }
+                }
                 self.store.insert_message(msg);
                 if Some(author) == self.store.me_id() {
                     // Your own messages never make a channel unread.

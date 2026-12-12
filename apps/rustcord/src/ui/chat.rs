@@ -3128,6 +3128,7 @@ impl RustCord {
         if let Some(es) = editing.as_mut().filter(|e| e.msg == m.id) {
             let id = egui::Id::new(("edit", m.id.0));
             let has_focus = ui.memory(|mem| mem.has_focus(id));
+            self.prediction.input(ui, id, &es.text);
             let save = has_focus && ui.input_mut(|i| !i.modifiers.shift && i.consume_key(Modifiers::NONE, Key::Enter));
             let mut cancel = ui.input(|i| i.key_pressed(Key::Escape));
             Frame::none()
@@ -3135,16 +3136,16 @@ impl RustCord {
                 .rounding(8.0)
                 .inner_margin(Margin::symmetric(12.0, 8.0))
                 .show(ui, |ui| {
-                    let r = ui.add(
-                        TextEdit::multiline(&mut es.text)
-                            .id(id)
-                            .frame(false)
-                            .desired_rows(1)
-                            .desired_width(f32::INFINITY)
-                            .font(FontId::proportional(15.0)),
-                    );
+                    let out = TextEdit::multiline(&mut es.text)
+                        .id(id)
+                        .frame(false)
+                        .desired_rows(1)
+                        .desired_width(f32::INFINITY)
+                        .font(FontId::proportional(15.0))
+                        .show(ui);
+                    self.prediction.paint(ui, &out, 15.0, t.text_muted, false);
                     if es.focus {
-                        r.request_focus();
+                        out.response.request_focus();
                         es.focus = false;
                     }
                 });
@@ -3991,8 +3992,12 @@ impl RustCord {
             });
         }
         // Likewise the "@" member list (it takes Escape too).
-        if focused && !listing {
-            self.mention_keys(ui, ch);
+        let mentioning = focused && !listing && self.mention_keys(ui, ch);
+        let predict = !listing && !mentioning && self.compose.command.is_none()
+            && self.compose.expression.is_none() && self.compose.text_menu.is_none();
+        let mut draft = self.drafts.remove(&ch).unwrap_or_default();
+        if predict {
+            self.prediction.input(ui, id, &draft);
         }
         // Shift + Enter is a new line (egui's `consume_key` ignores an extra
         // Shift, so it has to be ruled out here).
@@ -4020,7 +4025,6 @@ impl RustCord {
             self.reply = None;
         }
 
-        let mut draft = self.drafts.remove(&ch).unwrap_or_default();
         // Ctrl+V with files or a picture on the clipboard: they become uploads,
         // like Discord (and any text that came with them isn't pasted too).
         let pasting = focused && (self.compose.paste_key || ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Paste(_)))));
@@ -4158,8 +4162,10 @@ impl RustCord {
                     // takes Escape; the box keeps it, as Discord's does, so
                     // Escape reaches the code above (mark read, cancel reply,
                     // close the "@" list). The rest is TextEdit's own filter.
-                    if out.response.has_focus() {
-                        let filter = egui::EventFilter { horizontal_arrows: true, vertical_arrows: true, tab: false, escape: true };
+                    if predict {
+                        self.prediction.paint(ui, &out, text_px(), t.text_muted, true);
+                    } else if out.response.has_focus() {
+                        let filter = egui::EventFilter { horizontal_arrows: true, vertical_arrows: true, tab: listing || mentioning, escape: true };
                         ui.memory_mut(|m| m.set_focus_lock_filter(id, filter));
                     }
                     if let Some(range) = kept_selection.filter(|_| out.response.hovered()) {

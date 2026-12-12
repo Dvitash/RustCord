@@ -135,7 +135,7 @@ RustCord builds on Windows with the MSVC toolchain.
 
 **1. Install the tools** (once):
 
-- [Rust](https://rustup.rs), stable 1.88 or newer. Already have it? Run `rustup update`.
+- [Rustup](https://rustup.rs). Cargo uses the nightly compiler pinned in `rust-toolchain.toml` for OMP word prediction.
 - The [Visual Studio C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/)
   with the "Desktop development with C++" workload (Rust needs them to link, and they compile
   Opus and OpenH264).
@@ -195,6 +195,9 @@ GitHub uses for the releases, and starts the app on a Mac to check it.
 <details>
 <summary><b>Good to know</b></summary>
 
+- Message boxes show word suggestions in dim text. Tab finishes the word and adds a space.
+  Right Arrow finishes it without a space. Enter sends only what you typed or accepted.
+  Predictions run locally and learn from your sent messages.
 - `cargo test --workspace` runs about 330 unit tests.
 - A build from source has no RustCord badge registry unless you give it one: set
   `RUSTCORD_REGISTRY_URL` to its address before building (`server/README.md` explains how to run

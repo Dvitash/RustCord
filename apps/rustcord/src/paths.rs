@@ -1,8 +1,7 @@
-//! RustCord's two folders: config (settings, saved accounts, the log) and
-//! cache (account snapshots, pictures, sounds). Nothing else asks the system
-//! where they are.
+//! RustCord's config, cache and word prediction folders. Nothing else asks
+//! the system where they are.
 //!
-//! Unit tests get neither: whatever a test reaches that would read or write
+//! Unit tests get none: whatever a test reaches that would read or write
 //! one finds none, so `cargo test` never touches the files of the RustCord in
 //! use. (A test that needs a folder passes a temporary one.)
 //!
@@ -73,6 +72,17 @@ fn copy_settings(from: &Path, to: &Path) -> std::io::Result<()> {
 /// on Linux, `~/Library/Caches/dev.RustCord.RustCord` on macOS.
 pub fn cache_dir() -> Option<PathBuf> {
     project().map(|d| d.cache_dir().to_path_buf())
+}
+
+/// Reuse the Discord drop-down's learned words. Demo and test windows must
+/// not read or overwrite the main window's snapshot.
+pub fn prediction_dir(demo: bool) -> Option<PathBuf> {
+    let project = project()?;
+    if demo || std::env::var_os("RUSTCORD_KEEP_OTHERS").is_some() {
+        return Some(config_dir()?.join("predict-test"));
+    }
+    let base = directories::BaseDirs::new()?;
+    Some(base.state_dir().map_or_else(|| project.data_local_dir().join("predict"), |d| d.join("discord-predict")))
 }
 
 #[cfg(test)]

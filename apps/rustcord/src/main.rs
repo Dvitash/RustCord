@@ -34,6 +34,7 @@ mod palette;
 mod paths;
 mod presence;
 mod shortcodes;
+mod prediction;
 mod spellcheck;
 mod highlight;
 mod hotkey;

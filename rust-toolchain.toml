@@ -1,0 +1,4 @@
+# omp-predict's xutf dependency uses portable_simd.
+[toolchain]
+channel = "nightly-2026-11-08"
+profile = "minimal"

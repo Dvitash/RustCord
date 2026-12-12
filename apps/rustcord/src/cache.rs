@@ -106,7 +106,7 @@ pub fn make_folders_private() {
 /// Create `dir` if needed and set it to 0700 (best effort: RustCord still
 /// starts if it can't).
 #[cfg(unix)]
-fn make_private(dir: &std::path::Path) {
+pub(crate) fn make_private(dir: &std::path::Path) {
     use std::os::unix::fs::PermissionsExt;
     let _ = std::fs::create_dir_all(dir);
     let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
