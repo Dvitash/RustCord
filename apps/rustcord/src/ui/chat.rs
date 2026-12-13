@@ -2187,8 +2187,10 @@ impl RustCord {
                 Tool::React(e) => {
                     let size = if r.hovered() { 22.0 } else { 20.0 };
                     egui::Image::new(twemoji_url(e)).paint_at(ui, Rect::from_center_size(cell.center(), vec2(size, size)));
-                    let emoji = ReactionEmoji::unicode(e);
-                    ("React", UiAction::React { channel: m.channel_id, msg: m.id, emoji })
+                    if r.on_hover_text(crate::i18n::tr("React")).clicked() {
+                        actions.push(UiAction::React { channel: m.channel_id, msg: m.id, emoji: crate::emoji::reaction(e) });
+                    }
+                    continue;
                 }
                 Tool::AddReaction => {
                     glyph(icon::EMOJI);
@@ -4796,7 +4798,7 @@ impl RustCord {
             match choice {
                 Choice::React(e) => {
                     self.use_emoji(&e);
-                    self.add_reaction(c, id, ReactionEmoji::unicode(&e));
+                    self.add_reaction(c, id, crate::emoji::reaction(&e));
                 }
                 Choice::AddReaction(at) => self.open_emoji_picker(PickerTarget::React { channel: c, msg: id }, at + vec2(8.0, 0.0)),
                 Choice::Edit => self.start_edit(c, id),

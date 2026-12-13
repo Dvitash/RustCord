@@ -269,6 +269,11 @@ pub fn qualified(emoji: &str) -> std::borrow::Cow<'_, str> {
     }
 }
 
+/// Match Discord's spelling before checking for an existing reaction or sending it.
+pub fn reaction(emoji: &str) -> discord::model::ReactionEmoji {
+    discord::model::ReactionEmoji { name: Some(qualified(emoji).into_owned()), ..Default::default() }
+}
+
 /// Image for an emoji sequence: Discord's Twemoji, as in its own clients.
 pub fn twemoji_url(seq: &str) -> String {
     let url = twemoji_png(seq);

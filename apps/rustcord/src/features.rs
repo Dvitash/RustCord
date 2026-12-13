@@ -832,7 +832,9 @@ impl RustCord {
 
     /// Remember an emoji as recently used (Unicode emoji only).
     pub fn use_emoji(&mut self, emoji: &str) {
-        self.frequent.retain(|e| e != emoji);
+        // The picker and Discord can spell the same reaction with different selectors.
+        let visible = |c: &char| *c != '\u{FE0F}';
+        self.frequent.retain(|e| !e.chars().filter(visible).eq(emoji.chars().filter(visible)));
         self.frequent.insert(0, emoji.to_string());
         self.frequent.truncate(24);
         if let Some(path) = frequent_path(self.config_dir.as_deref()) {
@@ -887,7 +889,7 @@ impl RustCord {
         match (&picker.target, &picked) {
             (PickerTarget::React { channel, msg }, PickedEmoji::Unicode(e)) => {
                 let (c, m) = (*channel, *msg);
-                self.add_reaction(c, m, ReactionEmoji::unicode(e));
+                self.add_reaction(c, m, crate::emoji::reaction(e));
             }
             (PickerTarget::React { channel, msg }, PickedEmoji::Custom { id, name, animated }) => {
                 let (c, m) = (*channel, *msg);

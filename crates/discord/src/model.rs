@@ -1376,10 +1376,6 @@ pub struct ReactionEmoji {
 }
 
 impl ReactionEmoji {
-    pub fn unicode(s: &str) -> Self {
-        Self { id: None, name: Some(s.to_string()), animated: false }
-    }
-
     /// Same emoji? Custom emoji compare by id, Unicode ones by name.
     pub fn same(&self, other: &ReactionEmoji) -> bool {
         match (self.id, other.id) {

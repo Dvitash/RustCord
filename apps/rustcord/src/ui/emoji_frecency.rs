@@ -248,6 +248,21 @@ mod tests {
     }
 
     #[test]
+    fn quick_reactions_match_discord_and_encode_once() {
+        for (key, name, path) in [
+            ("sob", "\u{1F62D}", "%F0%9F%98%AD"),
+            ("heart", "\u{2764}\u{FE0F}", "%E2%9D%A4%EF%B8%8F"),
+            ("thumbsup", "\u{1F44D}", "%F0%9F%91%8D"),
+            ("thumbsup_tone3", "\u{1F44D}\u{1F3FD}", "%F0%9F%91%8D%F0%9F%8F%BD"),
+        ] {
+            let picked = crate::emoji::reaction(&unicode_from_key(key).unwrap());
+            let existing = discord::model::ReactionEmoji { name: Some(name.to_string()), ..Default::default() };
+            assert!(picked.same(&existing), "{key}");
+            assert_eq!(picked.api_path(), path, "{key}");
+        }
+    }
+
+    #[test]
     fn finds_every_emoji_in_a_message() {
         let keys = keys_in_text("hi 👍 <:pepe:123456789012345678> and <a:dance:987654321098765432> 👍 💯 <@1234>");
         assert_eq!(keys, vec!["thumbsup", "123456789012345678", "987654321098765432", "100"]);
