@@ -147,6 +147,33 @@ fn code_fill() -> Color32 {
     crate::style::rgba(130, 142, 236, 32)
 }
 
+fn inline_code_chip(ui: &mut Ui, galley: std::sync::Arc<egui::Galley>, lh: Option<f32>, color: Color32) -> Rect {
+    // Match Label's selection behavior without losing the chip's padding and wrapping.
+    let selectable = ui.style().interaction.selectable_labels;
+    let mut sense = if !selectable {
+        Sense::hover()
+    } else if ui.input(|i| i.has_touch_screen()) {
+        Sense::click()
+    } else {
+        Sense::click_and_drag()
+    };
+    sense.focusable = false;
+    let size = galley.size() + vec2(6.0, 2.0);
+    let (rect, response) = ui.allocate_exact_size(vec2(size.x, lh.map_or(size.y, |h| h + 1.0)), sense);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, ui.is_enabled(), galley.text()));
+    if ui.is_rect_visible(rect) {
+        let chip = Rect::from_center_size(rect.center(), size);
+        ui.painter().rect(chip, 4.0, code_fill(), Stroke::new(1.0, crate::style::overlay(0.2)));
+        let pos = chip.min + vec2(3.0, 1.0);
+        if selectable {
+            egui::text_selection::LabelSelectionState::label_text_selection(ui, &response, pos, galley, color, Stroke::NONE);
+        } else {
+            ui.painter().galley(pos, galley, color);
+        }
+    }
+    rect
+}
+
 /// Discord's system messages (joins, pins, boosts, thread and poll notices):
 /// an icon in the avatar gutter, one muted line with the time after it.
 fn is_system(m: &Message) -> bool {
@@ -3767,12 +3794,7 @@ impl RustCord {
                                     ends[fitting.saturating_sub(1)]
                                 });
                                 let galley = ui.fonts(|f| f.layout_no_wrap(rest[..cut].trim_end().to_string(), mono.clone(), c));
-                                // (Discord's chip makes a small-text line 1 px taller.)
-                                let chip_h = lh.map_or(galley.size().y + 2.0, |h| h + 1.0);
-                                let (r, _) = ui.allocate_exact_size(vec2(galley.size().x + 6.0, chip_h), Sense::hover());
-                                let r = Rect::from_center_size(r.center(), vec2(r.width(), galley.size().y + 2.0));
-                                ui.painter().rect(r, 4.0, code_fill(), Stroke::new(1.0_f32, crate::style::overlay(0.2)));
-                                ui.painter().galley(pos2(r.left() + 3.0, r.center().y - galley.size().y / 2.0), galley, c);
+                                inline_code_chip(ui, galley, lh, c);
                                 rest = &rest[cut..];
                                 first = false;
                             }
@@ -5137,5 +5159,42 @@ mod tests {
             }
         }
         assert!((60.0..300.0).contains(&offset), "offset after jumping: {offset}");
+    }
+
+    #[test]
+    fn inline_code_chip_highlights_and_copies_when_dragged() {
+        let ctx = egui::Context::default();
+        let highlight = ctx.style().visuals.selection.bg_fill;
+        let command = "/check request:1234";
+        let frame = |events| {
+            let mut chip = Rect::NOTHING;
+            let out = ctx.run(egui::RawInput { events, ..Default::default() }, |ctx| {
+                CentralPanel::default().show(ctx, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label("Try ");
+                        let galley = ui.painter().layout_no_wrap(command.into(), FontId::monospace(14.0), Color32::WHITE);
+                        chip = inline_code_chip(ui, galley, None, Color32::WHITE);
+                        ui.label(".");
+                    });
+                });
+            });
+            (chip, out)
+        };
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE,
+        };
+        let (chip, _) = frame(vec![]);
+        let start = chip.left_center() + vec2(1.0, 0.0);
+        let end = chip.right_center() - vec2(1.0, 0.0);
+        frame(vec![egui::Event::PointerMoved(start), button(start, true)]);
+        let (_, drag) = frame(vec![egui::Event::PointerMoved(end)]);
+        let (_, release) = frame(vec![button(end, false)]);
+        for out in [drag, release] {
+            assert!(out.shapes.iter().any(|s| match &s.shape {
+                Shape::Text(t) if t.galley.text() == command => t.galley.rows[0].visuals.mesh.vertices.iter().any(|v| v.color == highlight),
+                _ => false,
+            }));
+        }
+        assert_eq!(frame(vec![egui::Event::Copy]).1.platform_output.copied_text, command);
     }
 }
