@@ -3280,6 +3280,7 @@ impl RustCord {
                                 self.render_markdown(ui, m, &s.content, t.text_normal, false, actions);
                             }
                             self.attachments_ui(ui, &s.attachments, actions);
+                            self.embeds_of(ui, m, s, actions);
                             let origin = m
                                 .message_reference
                                 .as_ref()

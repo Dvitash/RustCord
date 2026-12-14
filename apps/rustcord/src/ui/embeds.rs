@@ -311,24 +311,31 @@ pub(super) fn blurred(url: &str) -> String {
 impl RustCord {
     /// All of a message's embeds, below its text.
     pub(super) fn embeds_ui(&self, ui: &mut Ui, m: &Message, actions: &mut Vec<UiAction>) {
+        self.embeds_of(ui, m, m, actions);
+    }
+
+    /// The embeds of `src` (`m` itself, or a snapshot `m` forwards), drawn
+    /// in `m`: its ids key spoilers and players. A forward's embeds can't
+    /// be removed.
+    pub(super) fn embeds_of(&self, ui: &mut Ui, m: &Message, src: &Message, actions: &mut Vec<UiAction>) {
         let cards = self.discord_setting("render_embeds", true);
         let (me, guild) = (self.store.me_id(), m.guild_id.or_else(|| self.store.channels.get(&m.channel_id).and_then(|c| c.guild_id)));
         // You can remove embeds from your own messages, and with Manage
         // Messages from anyone's.
-        let can_suppress = me == Some(m.author.id) || guild.is_some_and(|g| self.store.has_perm(g, 1 << 13));
+        let can_suppress = std::ptr::eq(m, src) && (me == Some(m.author.id) || guild.is_some_and(|g| self.store.has_perm(g, 1 << 13)));
         // Discord's accessories box: 2 px above its first item, 4 px between
         // items, 2 px below the last.
         let mut shown = 0usize;
         let mut gap = |ui: &mut Ui| {
-            ui.add_space(if shown == 0 && m.attachments.is_empty() && m.sticker_items.is_empty() && m.poll.is_none() { 2.0 } else { 4.0 });
+            ui.add_space(if shown == 0 && src.attachments.is_empty() && src.sticker_items.is_empty() && src.poll.is_none() { 2.0 } else { 4.0 });
             shown += 1;
         };
-        for (idx, e, extras) in merged(&m.embeds) {
+        for (idx, e, extras) in merged(&src.embeds) {
             if e.kind.as_deref() == Some("poll_result") {
                 continue;
             }
             let parts = Parts::of(e);
-            let hidden = spoilered(m, e) && !self.spoiler_shown((m.id, SPOILER_KEY + idx));
+            let hidden = spoilered(src, e) && !self.spoiler_shown((m.id, SPOILER_KEY + idx));
             // Spotify and Apple Music links are their players.
             let provider = e.provider.as_ref().map(|p| p.name.as_str());
             let music = match (provider, e.url.as_deref()) {
@@ -353,7 +360,7 @@ impl RustCord {
             gap(ui);
             self.embed_card(ui, m, idx, e, &parts, &extras, hidden, can_suppress, actions);
         }
-        if shown > 0 && m.components.is_empty() && m.reactions.is_empty() {
+        if shown > 0 && src.components.is_empty() && src.reactions.is_empty() {
             ui.add_space(2.0);
         }
     }
