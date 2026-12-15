@@ -13,7 +13,10 @@ use crate::features::MentionQuery;
 use crate::store::ListItem;
 use discord::model::{channel_kind, Id, User};
 use eframe::egui::{self, pos2, vec2, Align2, Color32, FontId, Key, Order, Rect, Sense, Stroke};
+use std::borrow::Cow;
+use std::fmt::Write;
 use std::collections::HashSet;
+use std::ops::Range;
 
 const MENTION_EVERYONE: u64 = 1 << 17;
 /// Discord lists at most this many members, then the roles.
@@ -65,10 +68,10 @@ fn in_order(hay: &str, needle: &str) -> bool {
 
 /// What a user is typed as in the box: the username (with the old #tag where
 /// an account still has one, as bots do).
-fn user_tag(u: &User) -> String {
+fn user_tag(u: &User) -> Cow<'_, str> {
     match u.discriminator.as_deref().filter(|d| !d.is_empty() && d.chars().any(|c| c != '0')) {
-        Some(d) => format!("{}#{d}", u.username),
-        None => u.username.clone(),
+        Some(d) => format!("{}#{d}", u.username).into(),
+        None => Cow::Borrowed(&u.username),
     }
 }
 
@@ -96,11 +99,18 @@ impl Entry {
     }
 }
 
-/// `text` with each "@name" (or "#name": `sigil`) from `names` (name →
-/// mention) made a real mention. The longest name wins ("@Mod Team" over "@Mod"), it has to be a
-/// whole word, and code spans are left alone.
-fn replace_names(text: &str, sigil: char, names: &[(String, String)]) -> String {
-    let mut out = String::with_capacity(text.len());
+#[derive(Clone, Copy)]
+enum Target {
+    User(Id),
+    Role(Id),
+    Channel(Id),
+    Everyone,
+    Here,
+}
+
+/// The composer and sender use the same byte ranges. The longest whole
+/// name wins ("@Mod Team" over "@Mod"), and code spans stay plain.
+fn visit_names(text: &str, sigil: char, names: &[(Cow<'_, str>, Target)], mut visit: impl FnMut(Range<usize>, Target)) {
     let mut code = false;
     let mut prev: Option<char> = None;
     let mut rest = text;
@@ -119,41 +129,74 @@ fn replace_names(text: &str, sigil: char, names: &[(String, String)]) -> String 
                 })
                 .max_by_key(|(name, _)| name.len());
             if let Some((name, mention)) = hit {
-                out.push_str(mention);
+                let start = text.len() - rest.len();
+                visit(start..start + 1 + name.len(), *mention);
                 prev = name.chars().last();
                 rest = &after[name.len()..];
                 continue;
             }
         }
-        out.push(c);
         prev = Some(c);
         rest = &rest[c.len_utf8()..];
     }
+}
+
+fn replace_names(text: &str, sigil: char, names: &[(Cow<'_, str>, Target)]) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut last = 0;
+    visit_names(text, sigil, names, |range, mention| {
+        out.push_str(&text[last..range.start]);
+        match mention {
+            Target::User(id) => write!(out, "<@{id}>").unwrap(),
+            Target::Role(id) => write!(out, "<@&{id}>").unwrap(),
+            Target::Channel(id) => write!(out, "<#{id}>").unwrap(),
+            Target::Everyone => out.push_str("@everyone"),
+            Target::Here => out.push_str("@here"),
+        }
+        last = range.end;
+    });
+    out.push_str(&text[last..]);
     out
+}
+
+fn mention_ranges(text: &str, names: &[(Cow<'_, str>, Target)]) -> Vec<Range<usize>> {
+    let mut ranges = Vec::new();
+    let (mut byte, mut index) = (0, 0);
+    visit_names(text, '@', names, |range, _| {
+        let start = index + text[byte..range.start].chars().count();
+        byte = range.end;
+        index = start + text[range].chars().count();
+        ranges.push(start..index);
+    });
+    ranges
 }
 
 impl RustCord {
     /// Everyone RustCord knows who can be mentioned in a channel, most recent
     /// speakers first: (user, server nickname).
     pub(super) fn mention_pool(&self, ch: Id) -> Vec<(User, Option<String>)> {
+        self.map_mention_pool(ch, |u, nick| (u.clone(), nick.map(str::to_owned)))
+    }
+
+    fn map_mention_pool<'a, T>(&'a self, ch: Id, mut map: impl FnMut(&'a User, Option<&str>) -> T) -> Vec<T> {
         let Some(channel) = self.store.channels.get(&ch) else { return Vec::new() };
         let mut seen: HashSet<Id> = HashSet::new();
-        let mut out: Vec<(User, Option<String>)> = Vec::new();
+        let mut out = Vec::new();
         let Some(guild) = channel.guild_id else {
             for u in channel.recipients.iter().chain(self.store.me.as_ref()) {
                 if seen.insert(u.id) {
-                    out.push((u.clone(), None));
+                    out.push(map(u, None));
                 }
             }
             return out;
         };
-        let nick = |id: Id| self.store.members.get(&(guild, id)).and_then(|m| m.nick.clone());
+        let nick = |id: Id| self.store.members.get(&(guild, id)).and_then(|m| m.nick.as_deref());
         if let Some(cm) = self.store.messages.get(&ch) {
             // (Webhooks post under made-up users: nobody to mention.)
             for m in cm.list.iter().rev().filter(|m| m.webhook_id.is_none()) {
                 if seen.insert(m.author.id) {
-                    let n = nick(m.author.id).or_else(|| m.member.as_ref().and_then(|p| p.nick.clone()));
-                    out.push((m.author.clone(), n));
+                    let n = nick(m.author.id).or_else(|| m.member.as_ref().and_then(|p| p.nick.as_deref()));
+                    out.push(map(&m.author, n));
                 }
             }
         }
@@ -161,7 +204,7 @@ impl RustCord {
             for item in list.items.iter().flatten() {
                 if let ListItem::Member { user, nick, .. } = item {
                     if seen.insert(user.id) {
-                        out.push((user.clone(), nick.clone()));
+                        out.push(map(user, nick.as_deref()));
                     }
                 }
             }
@@ -170,7 +213,7 @@ impl RustCord {
             if *g == guild && !seen.contains(uid) {
                 if let Some(u) = self.store.users.get(uid) {
                     seen.insert(*uid);
-                    out.push((u.clone(), info.nick.clone()));
+                    out.push(map(u, info.nick.as_deref()));
                 }
             }
         }
@@ -340,26 +383,41 @@ impl RustCord {
     /// `<#id>`).
     pub fn resolve_mentions(&self, text: &str, ch: Id) -> String {
         let text = if text.contains('#') {
-            let names: Vec<(String, String)> =
-                self.channel_pool(ch).iter().map(|c| (c.name.clone().unwrap_or_default(), format!("<#{}>", c.id))).collect();
+            let names: Vec<_> = self.channel_pool(ch).into_iter()
+                .map(|c| (c.name.as_deref().unwrap_or_default().into(), Target::Channel(c.id))).collect();
             replace_names(text, '#', &names)
         } else {
             text.to_string()
         };
-        let text = text.as_str();
         if !text.contains('@') {
-            return text.to_string();
+            return text;
         }
-        let mut names: Vec<(String, String)> = self.mention_pool(ch).iter().map(|(u, _)| (user_tag(u), format!("<@{}>", u.id))).collect();
+        replace_names(&text, '@', &self.at_names(ch))
+    }
+
+    fn at_names(&self, ch: Id) -> Vec<(Cow<'_, str>, Target)> {
+        let mut names = self.map_mention_pool(ch, |u, _| (user_tag(u), Target::User(u.id)));
         let guild = self.store.channels.get(&ch).and_then(|c| c.guild_id).and_then(|g| self.store.guilds.get(&g));
         if let Some(g) = guild {
-            names.extend(g.guild.roles.iter().filter(|r| r.id != g.guild.id).map(|r| (r.name.clone(), format!("<@&{}>", r.id))));
+            names.extend(g.guild.roles.iter().filter(|r| r.id != g.guild.id).map(|r| (r.name.as_str().into(), Target::Role(r.id))));
         }
         // (These two already are what Discord wants; listed so "@everyone"
         // never matches a role or user called "every".)
-        names.push(("everyone".into(), "@everyone".into()));
-        names.push(("here".into(), "@here".into()));
-        replace_names(text, '@', &names)
+        names.push(("everyone".into(), Target::Everyone));
+        names.push(("here".into(), Target::Here));
+        names
+    }
+
+    pub(super) fn draft_mentions(&mut self, ch: Id, text: &str) -> &[Range<usize>] {
+        if !text.contains('@') {
+            self.compose.draft_mentions = None;
+            return &[];
+        }
+        if !self.compose.draft_mentions.as_ref().is_some_and(|(channel, draft, _)| *channel == ch && draft == text) {
+            let ranges = mention_ranges(text, &self.at_names(ch));
+            self.compose.draft_mentions = Some((ch, text.to_owned(), ranges));
+        }
+        &self.compose.draft_mentions.as_ref().unwrap().2
     }
 
     /// Arrows / Enter / Tab / Escape for the list, taken before the message
@@ -529,7 +587,7 @@ impl RustCord {
                         let av = Rect::from_min_size(pos2(row.left() + 8.0, mid - 12.0), vec2(24.0, 24.0));
                         let shown = nick.as_deref().filter(|n| !n.is_empty()).unwrap_or_else(|| user.display_name());
                         paint_avatar(ui, av, user.avatar_url(64), shown);
-                        (av.right() + 8.0, shown.to_string(), t.header_primary, user_tag(user))
+                        (av.right() + 8.0, shown.to_string(), t.header_primary, user_tag(user).into_owned())
                     }
                     Entry::Role { name, color } => {
                         let c = if *color == 0 { t.header_primary } else { Color32::from_rgb((*color >> 16) as u8, (*color >> 8) as u8, *color as u8) };
@@ -577,6 +635,8 @@ impl RustCord {
         let tail = &chars[m.end..];
         text.extend(tail.iter().skip(usize::from(tail.first() == Some(&' '))));
         *draft = text;
+        // A member search can finish after the same text was typed by hand.
+        self.compose.draft_mentions = None;
         let id = egui::Id::new(("composer", ch.0));
         let mut st = egui::TextEdit::load_state(ctx, id).unwrap_or_default();
         st.cursor.set_char_range(Some(egui::text::CCursorRange::one(egui::text::CCursor::new(caret))));
@@ -594,7 +654,21 @@ impl RustCord {
 
 #[cfg(test)]
 mod tests {
-    use super::{query_at, replace_names};
+    use super::{mention_ranges, query_at, replace_names, Id, Target};
+
+    #[test]
+    fn highlight_only_the_names_that_will_ping() {
+        let names = vec![
+            ("fer".into(), Target::User(Id(1))),
+            ("ferris".into(), Target::User(Id(2))),
+            ("bot#1234".into(), Target::User(Id(3))),
+        ];
+        let text = "é @Ferris, me@fer `@fer` @ferriss @unknown\n@bot#1234 @fer ";
+        let highlighted: Vec<String> = mention_ranges(text, &names).into_iter()
+            .map(|r| text.chars().skip(r.start).take(r.len()).collect()).collect();
+        assert_eq!(highlighted, ["@Ferris", "@bot#1234", "@fer"]);
+        assert_eq!(replace_names(text, '@', &names), "é <@2>, me@fer `@fer` @ferriss @unknown\n<@3> <@1> ");
+    }
 
     #[test]
     fn the_word_after_an_at_is_the_query() {
@@ -621,11 +695,11 @@ mod tests {
     #[test]
     fn typed_names_become_mentions() {
         let names = vec![
-            ("ferris".to_string(), "<@1>".to_string()),
-            ("fer".to_string(), "<@2>".to_string()),
-            ("Mod Team".to_string(), "<@&3>".to_string()),
-            ("Mod".to_string(), "<@&4>".to_string()),
-            ("everyone".to_string(), "@everyone".to_string()),
+            ("ferris".into(), Target::User(Id(1))),
+            ("fer".into(), Target::User(Id(2))),
+            ("Mod Team".into(), Target::Role(Id(3))),
+            ("Mod".into(), Target::Role(Id(4))),
+            ("everyone".into(), Target::Everyone),
         ];
         assert_eq!(replace_names("hey @ferris, look", '@', &names), "hey <@1>, look");
         assert_eq!(replace_names("@fer @Ferris", '@', &names), "<@2> <@1>");
@@ -633,7 +707,7 @@ mod tests {
         // Not whole words, not at a word's start, or inside code: left alone.
         assert_eq!(replace_names("@ferrissa me@fer `@fer`", '@', &names), "@ferrissa me@fer `@fer`");
         assert_eq!(replace_names("<@1> @everyone @nobody", '@', &names), "<@1> @everyone @nobody");
-        let channels = vec![("general".to_string(), "<#7>".to_string()), ("general-chat".to_string(), "<#8>".to_string())];
+        let channels = vec![("general".into(), Target::Channel(Id(7))), ("general-chat".into(), Target::Channel(Id(8)))];
         assert_eq!(replace_names("go to #general or #general-chat, not a#general", '#', &channels), "go to <#7> or <#8>, not a#general");
     }
 }

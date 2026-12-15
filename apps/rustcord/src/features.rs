@@ -136,6 +136,8 @@ pub struct ComposeTools {
     pub mention_dismissed: Option<(Id, usize)>,
     /// The last (server, text) Discord was asked to find members for.
     pub mention_searched: Option<(Id, String)>,
+    /// Character ranges for the last draft, so repaints don't scan the member list.
+    pub draft_mentions: Option<(Id, String, Vec<std::ops::Range<usize>>)>,
     /// Put the cursor in the composer next frame.
     pub focus_composer: bool,
     /// What had the keyboard focus when the composer was last drawn: Escape

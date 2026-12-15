@@ -320,9 +320,9 @@ fn composer_emoji_spans(text: &str) -> Vec<(usize, usize, String)> {
     out
 }
 
-/// Message-box layout: normal text, and for each emoji an invisible run one
-/// picture wide (the picture is painted on top by [`paint_composer_emoji`]).
-fn composer_layout(ui: &Ui, text: &str, font: FontId, color: Color32, wrap: f32) -> egui::text::LayoutJob {
+/// Keep the original text and cursor indices, including the invisible runs
+/// under emoji pictures.
+fn composer_layout(ui: &Ui, text: &str, font: FontId, color: Color32, wrap: f32, mentions: &[std::ops::Range<usize>], tint: Color32) -> egui::text::LayoutJob {
     let mut job = egui::text::LayoutJob::default();
     job.wrap.max_width = wrap;
     let normal = egui::TextFormat::simple(font.clone(), color);
@@ -333,30 +333,53 @@ fn composer_layout(ui: &Ui, text: &str, font: FontId, color: Color32, wrap: f32)
         line_height: Some(row_h),
         ..Default::default()
     };
-    let chars: Vec<char> = text.chars().collect();
-    let spans = composer_emoji_spans(text);
-    let (mut i, mut k) = (0, 0);
-    while i < chars.len() {
-        match spans.get(k) {
-            Some(&(s, n, _)) if s == i => {
-                // The gap goes before the (invisible) characters.
-                let span: String = chars[s..s + n].iter().collect();
-                job.append(&span, COMPOSER_EMOJI, hidden.clone());
-                i = s + n;
-                k += 1;
-            }
-            next => {
-                let end = next.map(|s| s.0).unwrap_or(chars.len());
-                let run: String = chars[i..end].iter().collect();
-                job.append(&run, 0.0, normal.clone());
-                i = end;
-            }
+    let mut emoji = composer_emoji_spans(text).into_iter().peekable();
+    let mut mentions = mentions.iter().peekable();
+    let mut rest = text;
+    let mut i = 0;
+    while !rest.is_empty() {
+        while mentions.peek().is_some_and(|r| r.end <= i) {
+            mentions.next();
         }
+        let next = emoji.peek().map_or(usize::MAX, |e| e.0);
+        let (end, gap, format) = if next == i {
+            (i + emoji.next().unwrap().1, COMPOSER_EMOJI, hidden.clone())
+        } else if let Some(r) = mentions.peek().filter(|r| r.start <= i) {
+            let fg = if color == Color32::TRANSPARENT { color } else { tint };
+            (next.min(r.end), 0.0, egui::TextFormat::simple(crate::style::medium(font.size), fg))
+        } else {
+            (mentions.peek().map_or(next, |r| next.min(r.start)), 0.0, normal.clone())
+        };
+        let bytes = if end == usize::MAX { rest.len() } else { char_to_byte(rest, end - i) };
+        job.append(&rest[..bytes], gap, format);
+        rest = &rest[bytes..];
+        i = end;
     }
     if job.sections.is_empty() {
         job.append("", 0.0, normal);
     }
     job
+}
+
+/// Each wrapped portion gets its own rounded background behind the selection and caret.
+fn composer_chips(out: &egui::text_edit::TextEditOutput, mentions: &[std::ops::Range<usize>], bg: Color32) -> Shape {
+    let mut chips = Vec::new();
+    let mut start = 0;
+    let mut ranges = mentions.iter().peekable();
+    for row in &out.galley.rows {
+        let end = start + row.glyphs.len();
+        while let Some(r) = ranges.peek().filter(|r| r.start < end) {
+            let glyphs = &row.glyphs[r.start.saturating_sub(start)..r.end.min(end) - start];
+            let rect = glyphs.iter().fold(Rect::NOTHING, |rect, g| rect.union(g.logical_rect()));
+            chips.push(Shape::rect_filled(rect.translate(out.galley_pos.to_vec2()).expand2(vec2(2.0, 0.0)), 3.0, bg));
+            if r.end > end {
+                break;
+            }
+            ranges.next();
+        }
+        start += row.char_count_including_newline();
+    }
+    Shape::Vec(chips)
 }
 
 /// `text` with the code of every server invite link replaced by dots.
@@ -587,6 +610,11 @@ pub(super) fn fit(w: f32, h: f32, max_w: f32, max_h: f32) -> (f32, f32) {
     ((w * scale).max(1.0), (h * scale).max(1.0))
 }
 
+fn mention_colors(t: &crate::style::Theme) -> (Color32, Color32) {
+    let fg = if t.gradient.is_some() { Color32::from_rgb(187, 200, 255) } else { Color32::from_rgb(169, 187, 255) };
+    (crate::style::rgba(t.accent.r(), t.accent.g(), t.accent.b(), 61), fg)
+}
+
 /// Discord's mention: medium weight, 3 px corners, 2 px of padding each
 /// side. Blurple at 24 % (solid, white text when hovered); a role mention
 /// takes the role's colour at 10 % (30 % hovered).
@@ -598,7 +626,8 @@ fn mention_chip(ui: &mut Ui, t: &crate::style::Theme, text: String, size: f32, r
 /// `interactive` off for mentions that do nothing when clicked (roles,
 /// @everyone): those don't light up or show a hand.
 fn mention_chip_with(ui: &mut Ui, t: &crate::style::Theme, glyph: Option<&str>, text: String, size: f32, role: Option<Color32>, interactive: bool) -> Response {
-    let fg = role.unwrap_or(if t.gradient.is_some() { Color32::from_rgb(187, 200, 255) } else { Color32::from_rgb(169, 187, 255) });
+    let (bg, fg) = mention_colors(t);
+    let fg = role.unwrap_or(fg);
     let font = crate::style::medium(size);
     let galley = ui.painter().layout_no_wrap(text.clone(), font.clone(), fg);
     // A channel's name is drawn as the channel list draws it: its emoji as
@@ -616,7 +645,7 @@ fn mention_chip_with(ui: &mut Ui, t: &crate::style::Theme, glyph: Option<&str>, 
     let (bg, fg) = match role {
         Some(c) => (a(c, if hovered { 0.3 } else { 0.1 }), c),
         None if hovered => (t.accent, Color32::WHITE),
-        None => (a(t.accent, 0.24), fg),
+        None => (bg, fg),
     };
     ui.painter().rect_filled(rect, 3.0, bg);
     if let Some(g) = glyph {
@@ -4158,10 +4187,6 @@ impl RustCord {
                         (fx_style.anim, fx_style.color) = (0, 0);
                     }
                     let text_color = if fx_style.active() { Color32::TRANSPARENT } else { t.text_normal };
-                    let mut layouter = |ui: &Ui, text: &str, wrap: f32| {
-                        let job = composer_layout(ui, text, FontId::proportional(text_px()), text_color, wrap);
-                        ui.fonts(|f| f.layout_job(job))
-                    };
                     // Typing or pasting with nothing else focused goes back into
                     // the message box (even after clicking in the chat), as in
                     // Discord; focused before the box reads this frame's input.
@@ -4173,6 +4198,13 @@ impl RustCord {
                         self.compose.blurred = None;
                         ui.memory_mut(|m| m.request_focus(id));
                     }
+                    let (chip_bg, chip_fg) = mention_colors(&t);
+                    let chip_slot = ui.painter().add(Shape::Noop);
+                    let mut layouter = |ui: &Ui, text: &str, wrap: f32| {
+                        let mentions = self.draft_mentions(ch, text);
+                        let job = composer_layout(ui, text, FontId::proportional(text_px()), text_color, wrap, mentions, chip_fg);
+                        ui.fonts(|f| f.layout_job(job))
+                    };
                     let mut out = TextEdit::multiline(&mut draft)
                         .id(id)
                         .frame(false)
@@ -4183,6 +4215,11 @@ impl RustCord {
                         .margin(vec2(4.0, 17.0))
                         .layouter(&mut layouter)
                         .show(ui);
+                    let mentions = self.draft_mentions(ch, &draft);
+                    if !mentions.is_empty() {
+                        let painter = ui.painter().with_clip_rect(out.text_clip_rect.intersect(ui.clip_rect()));
+                        painter.set(chip_slot, composer_chips(&out, mentions, chip_bg));
+                    }
                     // egui drops a text box's focus on Escape unless its filter
                     // takes Escape; the box keeps it, as Discord's does, so
                     // Escape reaches the code above (mark read, cancel reply,
