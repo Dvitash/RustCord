@@ -15,6 +15,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
+pub mod idle;
+
 static GTK_READY: AtomicBool = AtomicBool::new(false);
 
 static FORCED_X11: AtomicBool = AtomicBool::new(false);

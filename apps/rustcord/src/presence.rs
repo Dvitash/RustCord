@@ -10,7 +10,8 @@
 //!   while Invisible; one game at most).
 //! - Being away is counted from the last click, wheel turn, typed character,
 //!   window focus, channel switch or word said in a call, taken half a
-//!   second after a burst of them ends (moving the pointer isn't using it).
+//!   second after a burst of them ends. On Wayland, desktop input in
+//!   any app also counts, including pointer movement.
 //!   It's checked every 30 seconds, and as soon as you're back. After 10
 //!   minutes you're idle (`since` = when you were last active); after the
 //!   account's "Push Notification Inactive Timeout" (60 s unless set, 10
@@ -335,7 +336,10 @@ fn nudge() {
 /// When you last used RustCord, as web's IdleStore has it at `now`: a burst
 /// of input counts from half a second after it stopped.
 fn active_at(now: u64) -> u64 {
-    last_used(*STARTED.get_or_init(crate::app::now_ms), ACTIVE.load(Relaxed), TYPED.load(Relaxed), now)
+    let active = ACTIVE.load(Relaxed);
+    #[cfg(target_os = "linux")]
+    let active = active.max(crate::linux::idle::last_input(now));
+    last_used(*STARTED.get_or_init(crate::app::now_ms), active, TYPED.load(Relaxed), now)
 }
 
 /// The latest of the start, what counted at once, and the last burst of
@@ -355,6 +359,8 @@ fn away(now: u64, active_at: u64, afk_timeout: u32) -> (Option<u64>, bool) {
 
 /// For the life of the app: the away check, and the custom status's expiry.
 pub async fn watch(shared: Shared) {
+    #[cfg(target_os = "linux")]
+    crate::linux::idle::start();
     active_at(0);
     let mut tick = tokio::time::interval_at(tokio::time::Instant::now() + CHECK, CHECK);
     loop {
